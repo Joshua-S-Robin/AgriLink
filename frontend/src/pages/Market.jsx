@@ -2,13 +2,12 @@ import { useEffect, useState } from "react";
 import { api } from "@/api";
 import { useI18n } from "@/i18n";
 import { useAuth } from "@/AuthContext";
+import { STATES, DISTRICTS } from "@/components/LocationEditor";
 import { Shell } from "@/components/Shell";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip, CartesianGrid } from "recharts";
 import { Loader2, AlertTriangle } from "lucide-react";
-
-const STATES = ["Kerala", "Tamil Nadu", "Karnataka"];
 
 const SIGNAL_TONE = {
   high: "bg-destructive text-destructive-foreground",
@@ -22,7 +21,9 @@ export default function Market() {
   const [commodities, setCommodities] = useState([]);
   const [crop, setCrop] = useState("Banana");
   const [state, setState] = useState(STATES.includes(user?.state) ? user.state : "Kerala");
+  const [district, setDistrict] = useState(user?.district || "all");
   const [rows, setRows] = useState([]);
+  const [districtCount, setDistrictCount] = useState(0);
   const [source, setSource] = useState("");
   const [insights, setInsights] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -34,14 +35,14 @@ export default function Market() {
   useEffect(() => {
     setLoading(true);
     setInsights(null);
-    api.get("/market/prices", { params: { commodity: crop, state, limit: 50 } })
-      .then((r) => { setRows(r.data.records); setSource(r.data.source); })
-      .catch(() => { setRows([]); setSource("unavailable"); })
+    api.get("/market/prices", { params: { commodity: crop, state, limit: 50, district: district === "all" ? undefined : district } })
+      .then((r) => { setRows(r.data.records); setSource(r.data.source); setDistrictCount(r.data.district_count || 0); })
+      .catch(() => { setRows([]); setSource("unavailable"); setDistrictCount(0); })
       .finally(() => setLoading(false));
     api.get("/market/insights", { params: { commodity: crop, state } })
       .then((r) => setInsights(r.data))
       .catch(() => setInsights(null));
-  }, [crop, state]);
+  }, [crop, state, district]);
 
   const chart = rows.slice(0, 8).map((r) => ({ name: r.market?.slice(0, 12) || "—", price: r.modal_price }));
 
@@ -50,7 +51,7 @@ export default function Market() {
       <h1 className="text-3xl md:text-4xl font-extrabold tracking-tighter text-primary">{t("mandiPrices")}</h1>
       <p className="mt-2 text-muted-foreground">{t("source")}: {source || "…"} · {t("perQuintal")}</p>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl mt-6">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mt-6">
         <div>
           <Label>{t("crop")}</Label>
           <Select value={crop} onValueChange={setCrop}>
@@ -60,12 +61,29 @@ export default function Market() {
         </div>
         <div>
           <Label>{t("state")}</Label>
-          <Select value={state} onValueChange={setState}>
+          <Select value={state} onValueChange={(s) => { setState(s); setDistrict("all"); }}>
             <SelectTrigger className="mt-1.5" data-testid="market-state-select"><SelectValue /></SelectTrigger>
             <SelectContent>{STATES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
+        <div>
+          <Label>District</Label>
+          <Select value={district} onValueChange={setDistrict}>
+            <SelectTrigger className="mt-1.5" data-testid="market-district-select"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all" data-testid="district-all">All districts</SelectItem>
+              {(DISTRICTS[state] || []).map((d) => <SelectItem key={d} value={d} data-testid={`district-${d}`}>{d}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
+      {district !== "all" && (
+        <p className="mt-3 text-sm text-muted-foreground" data-testid="district-summary">
+          {districtCount > 0
+            ? `${districtCount} mandi record(s) in ${district} shown first, then the rest of ${state}.`
+            : `No ${crop} records reported in ${district} today — showing the rest of ${state}.`}
+        </p>
+      )}
 
       {insights && (
         <div className="bg-card border border-border rounded-xl p-5 sm:p-6 mt-8" data-testid="insights-card">
@@ -118,7 +136,9 @@ export default function Market() {
                     <h3 className="text-lg font-semibold line-clamp-2" title={r.market}>{r.market || "—"}</h3>
                     <p className="text-sm text-muted-foreground">{r.district}, {r.state}</p>
                   </div>
-                  {i === 0 && <span className="text-xs px-2 py-1 rounded-full bg-accent text-accent-foreground">{t("best")}</span>}
+                  {district !== "all" && r.district?.toLowerCase() === district.toLowerCase()
+                    ? <span className="text-xs px-2 py-1 rounded-full bg-primary text-primary-foreground shrink-0">My district</span>
+                    : i === 0 && <span className="text-xs px-2 py-1 rounded-full bg-accent text-accent-foreground shrink-0">{t("best")}</span>}
                 </div>
                 <p className="mt-4 text-2xl font-bold text-primary">₹{r.modal_price.toLocaleString("en-IN")}</p>
                 <p className="text-sm text-muted-foreground">{t("range")} ₹{r.min_price} – ₹{r.max_price} · {r.variety || r.commodity}</p>

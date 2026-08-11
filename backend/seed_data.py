@@ -49,3 +49,28 @@ FALLBACK_PRICES = [
     {"market": "Mysuru", "district": "Mysuru", "state": "Karnataka", "commodity": "Banana", "min_price": 1480, "max_price": 2350, "modal_price": 1920, "arrival_date": "demo"},
     {"market": "Hubballi", "district": "Dharwad", "state": "Karnataka", "commodity": "Banana", "min_price": 1380, "max_price": 2200, "modal_price": 1790, "arrival_date": "demo"},
 ]
+
+DISTRICT_COORDS = {
+    # Kerala
+    "Thiruvananthapuram": (8.52, 76.94), "Kollam": (8.89, 76.61), "Pathanamthitta": (9.26, 76.79),
+    "Alappuzha": (9.50, 76.34), "Kottayam": (9.59, 76.52), "Idukki": (9.85, 76.97),
+    "Ernakulam": (9.98, 76.28), "Thrissur": (10.53, 76.21), "Palakkad": (10.78, 76.65),
+    "Malappuram": (11.07, 76.07), "Kozhikode": (11.25, 75.78), "Wayanad": (11.69, 76.08),
+    "Kannur": (11.87, 75.37), "Kasaragod": (12.50, 74.99),
+    # Tamil Nadu
+    "Chennai": (13.08, 80.27), "Coimbatore": (11.02, 76.96), "Madurai": (9.93, 78.12),
+    "Tiruppur": (11.11, 77.34), "Salem": (11.66, 78.15), "Erode": (11.34, 77.72),
+    "Thanjavur": (10.79, 79.14), "Tiruchirappalli": (10.79, 78.70), "Dindigul": (10.36, 77.98),
+    "Vellore": (12.92, 79.13), "Dharmapuri": (12.13, 78.16), "Nilgiris": (11.41, 76.70),
+    # Karnataka
+    "Bengaluru": (12.97, 77.59), "Bengaluru Rural": (13.23, 77.58), "Mysuru": (12.30, 76.64),
+    "Mandya": (12.52, 76.90), "Hassan": (13.01, 76.10), "Kolar": (13.14, 78.13),
+    "Dharwad": (15.36, 75.12), "Belagavi": (15.85, 74.50), "Ballari": (15.14, 76.92),
+    "Shivamogga": (13.93, 75.57), "Dakshina Kannada": (12.87, 74.88), "Chikkamagaluru": (13.32, 75.77),
+}
+
+DISTRICT_COORDS.update({
+    "Kochi": (9.93, 76.27), "Calicut": (11.25, 75.78), "Trivandrum": (8.52, 76.94),
+    "Bangalore": (12.97, 77.59), "Mysore": (12.30, 76.64), "Mangaluru": (12.91, 74.86),
+    "Hubballi": (15.36, 75.12), "Coonoor": (11.35, 76.79), "Tirunelveli": (8.71, 77.76),
+})

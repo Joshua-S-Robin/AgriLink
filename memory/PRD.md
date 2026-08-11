@@ -49,6 +49,13 @@ AI recommends → farmer sells/stores/transports.
 - AI advisor is state-scoped: prices, markets, storage, transport and demand are restricted to the user's state
   and the model may only quote market names from that state's live price list
 
+- Farm pin: farmer/buyer taps "Drop farm pin" and clicks the map; the pin is stored on the user
+  (`/api/auth/farm-pin`) and every demand/buyer/listing distance is recomputed by haversine from it
+- Buyer + listing pins on the map: open farmer listings (green) and registered buyers (blue) with popups
+  showing crop, quantity, asked price and distance (`/api/map/points`)
+- District-level prices: Mandi Prices has a district filter that puts your district's records first
+  and badges them "My district", with a note when your district reported nothing that day
+
 ## Backlog
 - P0: eNAM inter-mandi trade data and Consumer Affairs (PMD) wholesale-vs-retail spread for a sharper hoarding signal
 - P1: multi-year price history / seasonality forecasting (store daily AGMARKNET snapshots), PM Gati Shakti route planning,

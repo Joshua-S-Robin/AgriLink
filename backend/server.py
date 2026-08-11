@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import datetime, timezone, timedelta
 
-from seed_data import TRANSPORTERS, STORAGES, DEMAND, PERISHABILITY, FALLBACK_PRICES
+from seed_data import TRANSPORTERS, STORAGES, DEMAND, PERISHABILITY, FALLBACK_PRICES, DISTRICT_COORDS
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -40,6 +40,13 @@ class User(BaseModel):
     role: Optional[str] = None
     district: Optional[str] = None
     state: Optional[str] = None
+    farm_lat: Optional[float] = None
+    farm_lon: Optional[float] = None
+
+
+class FarmPin(BaseModel):
+    lat: float
+    lon: float
 
 
 class RoleUpdate(BaseModel):
@@ -197,6 +204,14 @@ async def set_location(payload: LocationUpdate, user: User = Depends(get_current
     return User(**doc)
 
 
+@api_router.post("/auth/farm-pin", response_model=User)
+async def set_farm_pin(pin: FarmPin, user: User = Depends(get_current_user)):
+    await db.users.update_one({"user_id": user.user_id},
+                              {"$set": {"farm_lat": pin.lat, "farm_lon": pin.lon}})
+    doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0})
+    return User(**doc)
+
+
 @api_router.post("/auth/logout")
 async def logout(request: Request, response: Response):
     token = request.cookies.get("session_token")
@@ -211,8 +226,8 @@ _price_cache = {}
 _CACHE_TTL = 900
 
 
-async def fetch_prices(commodity: Optional[str], state: Optional[str], limit: int = 40):
-    key = (commodity or "", state or "", limit)
+async def fetch_prices(commodity: Optional[str], state: Optional[str], limit: int = 40, district: Optional[str] = None):
+    key = (commodity or "", state or "", district or "", limit)
     hit = _price_cache.get(key)
     now = datetime.now(timezone.utc).timestamp()
     if hit and now - hit[0] < _CACHE_TTL:
@@ -222,6 +237,8 @@ async def fetch_prices(commodity: Optional[str], state: Optional[str], limit: in
         params["filters[commodity]"] = commodity
     if state:
         params["filters[state]"] = state
+    if district:
+        params["filters[district]"] = district
     url = f"https://api.data.gov.in/resource/{DATA_GOV_RESOURCE_ID}"
     recs = []
     try:
@@ -263,10 +280,66 @@ async def fetch_prices(commodity: Optional[str], state: Optional[str], limit: in
 
 
 @api_router.get("/market/prices")
-async def market_prices(commodity: Optional[str] = None, state: Optional[str] = None, limit: int = 40):
+async def market_prices(commodity: Optional[str] = None, state: Optional[str] = None,
+                        district: Optional[str] = None, limit: int = 40):
     rows, is_demo = await fetch_prices(commodity, state, limit)
+    if district:
+        mine = [r for r in rows if r["district"].lower() == district.lower()]
+        others = [r for r in rows if r["district"].lower() != district.lower()]
+        mine.sort(key=lambda r: r["modal_price"], reverse=True)
+        others.sort(key=lambda r: r["modal_price"], reverse=True)
+        rows = mine + others
+        return {"source": "demo-fallback" if is_demo else "data.gov.in (Agmarknet)",
+                "count": len(rows), "district": district, "district_count": len(mine), "records": rows}
     rows.sort(key=lambda r: r["modal_price"], reverse=True)
     return {"source": "demo-fallback" if is_demo else "data.gov.in (Agmarknet)", "count": len(rows), "records": rows}
+
+
+def _haversine(lat1, lon1, lat2, lon2):
+    from math import radians, sin, cos, asin, sqrt
+    dlat, dlon = radians(lat2 - lat1), radians(lon2 - lon1)
+    a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+    return round(2 * 6371 * asin(sqrt(a)))
+
+
+@api_router.get("/map/points")
+async def map_points(user: User = Depends(get_current_user)):
+    farm = {"lat": user.farm_lat, "lon": user.farm_lon} if user.farm_lat else None
+    if not farm and user.district in DISTRICT_COORDS:
+        lat, lon = DISTRICT_COORDS[user.district]
+        farm = {"lat": lat, "lon": lon, "approx": True}
+
+    def dist(lat, lon):
+        return _haversine(farm["lat"], farm["lon"], lat, lon) if farm else None
+
+    demand = [{**d, "distance_km": dist(d["lat"], d["lon"]) if farm else d["distance_km"]}
+              for d in DEMAND if not user.state or d["state"] == user.state]
+
+    buyers = []
+    async for b in db.users.find({"role": "buyer"}, {"_id": 0}):
+        lat, lon = (b.get("farm_lat"), b.get("farm_lon"))
+        if not lat:
+            coords = DISTRICT_COORDS.get(b.get("district", ""))
+            if not coords:
+                continue
+            lat, lon = coords
+        offers = await db.offers.count_documents({"buyer_id": b["user_id"]})
+        buyers.append({"id": b["user_id"], "name": b["name"], "district": b.get("district"),
+                       "state": b.get("state"), "lat": lat, "lon": lon, "offers": offers,
+                       "distance_km": dist(lat, lon)})
+
+    listings = []
+    async for l in db.listings.find({"status": "open"}, {"_id": 0}):
+        coords = DISTRICT_COORDS.get(l.get("district", ""))
+        if not coords:
+            continue
+        lat, lon = coords
+        listings.append({"id": l["listing_id"], "crop": l["crop"], "farmer_name": l["farmer_name"],
+                         "quantity_quintal": l["quantity_quintal"], "expected_price": l.get("expected_price"),
+                         "district": l.get("district"), "state": l.get("state"),
+                         "lat": lat, "lon": lon, "distance_km": dist(lat, lon)})
+
+    return {"farm": farm, "demand": demand, "buyers": buyers, "listings": listings}
 
 
 @api_router.get("/market/commodities")
@@ -616,11 +689,15 @@ async def recommend(payload: RecommendRequest, user: User = Depends(get_current_
     trans = ([t for t in trans if t["state"] == payload.state] or trans)[:3]
     dem = [d for d in DEMAND if d["crop"].lower() == payload.crop.lower()]
     dem = ([d for d in dem if d["state"] == payload.state] or dem)[:3]
+    farm = (user.farm_lat, user.farm_lon) if user.farm_lat else DISTRICT_COORDS.get(payload.district)
+    if farm:
+        dem = [{**d, "distance_km": _haversine(farm[0], farm[1], d["lat"], d["lon"])} for d in dem]
 
     context = {
         "crop": payload.crop, "quantity_quintal": payload.quantity_quintal,
         "harvest_date": payload.harvest_date, "location": f"{payload.district}, {payload.state}",
         "state": payload.state, "district": payload.district,
+        "farm_pin_set": bool(user.farm_lat),
         "price_state": payload.state,
         "price_data_available_for_state": not is_demo,
         "shelf_life_days": shelf,

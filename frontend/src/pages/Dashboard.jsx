@@ -3,7 +3,7 @@ import { api } from "@/api";
 import { useAuth } from "@/AuthContext";
 import { useI18n } from "@/i18n";
 import { Shell } from "@/components/Shell";
-import { GoogleDemandMap } from "@/components/GoogleDemandMap";
+import { DemandMap } from "@/components/DemandMap";
 import { LocationEditor } from "@/components/LocationEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import {
-  Sparkles, Loader2, Trash2, Bell, IndianRupee, TrendingUp, Warehouse, Truck, Package, BellPlus, Ticket,
+  Sparkles, Loader2, Trash2, Bell, IndianRupee, TrendingUp, Warehouse, Truck, Package, BellPlus, Ticket, MapPinned,
 } from "lucide-react";
 
 const CROPS = ["Banana", "Banana - Green", "Coconut", "Rice", "Tomato", "Onion", "Black pepper", "Arecanut(Betelnut/Supari)", "Ragi (Finger Millet)", "Rubber", "Tapioca", "Coffee"];
@@ -23,13 +23,14 @@ const DECISION_META = {
 };
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const { t } = useI18n();
   const [form, setForm] = useState({ crop: "Banana", quantity_quintal: 50, harvest_date: new Date().toISOString().slice(0, 10), expected_price: "" });
   const [listings, setListings] = useState([]);
   const [offers, setOffers] = useState([]);
   const [alerts, setAlerts] = useState([]);
-  const [demand, setDemand] = useState([]);
+  const [mapData, setMapData] = useState({ demand: [], buyers: [], listings: [], farm: null });
+  const [pinMode, setPinMode] = useState(false);
   const [watches, setWatches] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [target, setTarget] = useState(2500);
@@ -42,18 +43,30 @@ export default function Dashboard() {
 
   const load = async () => {
     const reqs = [
-      api.get("/alerts"), api.get("/demand", { params: { state: user?.state } }),
+      api.get("/alerts"),
       isBuyer ? api.get("/offers/sent") : api.get("/offers/received"),
-      api.get("/watches"), api.get("/bookings"),
+      api.get("/watches"), api.get("/bookings"), api.get("/map/points"),
     ];
     if (!isBuyer) reqs.push(api.get("/listings/mine"));
     const res = await Promise.allSettled(reqs);
     if (res[0].status === "fulfilled") setAlerts(res[0].value.data);
-    if (res[1].status === "fulfilled") setDemand(res[1].value.data.records);
-    if (res[2].status === "fulfilled") setOffers(res[2].value.data);
-    if (res[3].status === "fulfilled") setWatches(res[3].value.data);
-    if (res[4].status === "fulfilled") setBookings(res[4].value.data);
+    if (res[1].status === "fulfilled") setOffers(res[1].value.data);
+    if (res[2].status === "fulfilled") setWatches(res[2].value.data);
+    if (res[3].status === "fulfilled") setBookings(res[3].value.data);
+    if (res[4].status === "fulfilled") setMapData(res[4].value.data);
     if (!isBuyer && res[5]?.status === "fulfilled") setListings(res[5].value.data);
+  };
+
+  const savePin = async (lat, lon) => {
+    try {
+      const { data } = await api.post("/auth/farm-pin", { lat, lon });
+      setUser(data);
+      setPinMode(false);
+      toast.success("Farm pin saved — distances now measured from your farm");
+      load();
+    } catch {
+      toast.error("Could not save farm pin");
+    }
   };
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [isBuyer, user?.state]);
@@ -290,11 +303,30 @@ export default function Dashboard() {
           </div>
 
           <div className="bg-card border border-border rounded-xl p-6" data-testid="demand-map-card">
-            <h2 className="text-xl font-bold tracking-tight">{t("demandMap")}</h2>
-            <p className="text-sm text-muted-foreground mt-1">{user?.state} · {t("nearbyDemand")} · marker size = quantity wanted</p>
-            <div className="mt-4">
-              <GoogleDemandMap records={demand} />
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold tracking-tight">{t("demandMap")}</h2>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {user?.state} · <span className="text-secondary font-medium">demand</span> ·{" "}
+                  <span className="text-accent font-medium">farmer listings</span> ·{" "}
+                  <span className="text-[#3D5A80] font-medium">buyers</span>
+                </p>
+              </div>
+              <Button variant={pinMode ? "default" : "outline"} size="sm" className="rounded-lg"
+                data-testid="drop-pin-btn" onClick={() => setPinMode(!pinMode)}>
+                <MapPinned className="w-4 h-4 mr-2" />
+                {pinMode ? "Tap the map…" : (user?.farm_lat ? (isBuyer ? "Move my pin" : "Move farm pin") : (isBuyer ? "Drop my pin" : "Drop farm pin"))}
+              </Button>
             </div>
+            <div className="mt-4">
+              <DemandMap demand={mapData.demand} buyers={mapData.buyers} listings={mapData.listings}
+                farm={mapData.farm} pinMode={pinMode} onPin={savePin} />
+            </div>
+            {user?.farm_lat && (
+              <p className="mt-2 text-xs text-muted-foreground" data-testid="farm-pin-coords">
+                Farm pin: {user.farm_lat.toFixed(4)}, {user.farm_lon.toFixed(4)} — distances are measured from here.
+              </p>
+            )}
           </div>
 
           <div className="bg-card border border-border rounded-xl p-6" data-testid="bookings-card">
@@ -362,7 +394,7 @@ export default function Dashboard() {
           <div className="bg-card border border-border rounded-xl p-6" data-testid="demand-card">
             <h2 className="text-xl font-bold tracking-tight">{t("nearbyDemand")}</h2>
             <div className="mt-4 space-y-3">
-              {demand.map((d) => (
+              {mapData.demand.map((d) => (
                 <div key={d.id} className="flex items-center justify-between text-sm" data-testid={`demand-${d.id}`}>
                   <div>
                     <p className="font-medium">{d.crop} · {d.city}</p>
