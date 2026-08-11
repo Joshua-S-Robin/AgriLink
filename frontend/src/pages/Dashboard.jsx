@@ -13,7 +13,7 @@ import {
   Sparkles, Loader2, Trash2, Bell, MapPin, IndianRupee, TrendingUp, Warehouse, Truck, Package, BellPlus, Ticket,
 } from "lucide-react";
 
-const CROPS = ["Onion", "Tomato", "Potato", "Wheat", "Soyabean", "Banana", "Rice", "Maize", "Grapes", "Cabbage", "Chilli", "Apple"];
+const CROPS = ["Banana", "Banana - Green", "Coconut", "Rice", "Tomato", "Onion", "Black pepper", "Arecanut(Betelnut/Supari)", "Ragi (Finger Millet)", "Rubber", "Tapioca", "Coffee"];
 
 const DECISION_META = {
   SELL_NOW: { label: "Sell now", icon: TrendingUp, tone: "bg-secondary text-secondary-foreground" },
@@ -24,7 +24,7 @@ const DECISION_META = {
 export default function Dashboard() {
   const { user } = useAuth();
   const { t } = useI18n();
-  const [form, setForm] = useState({ crop: "Onion", quantity_quintal: 50, harvest_date: new Date().toISOString().slice(0, 10), expected_price: "" });
+  const [form, setForm] = useState({ crop: "Banana", quantity_quintal: 50, harvest_date: new Date().toISOString().slice(0, 10), expected_price: "" });
   const [listings, setListings] = useState([]);
   const [offers, setOffers] = useState([]);
   const [alerts, setAlerts] = useState([]);

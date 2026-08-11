@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { Truck, Warehouse, Snowflake, MapPin, Phone, CheckCircle2 } from "lucide-react";
 
-const CROPS = ["Onion", "Tomato", "Potato", "Wheat", "Soyabean", "Banana", "Rice", "Maize", "Grapes"];
+const CROPS = ["Banana", "Coconut", "Rice", "Tomato", "Onion", "Black pepper", "Arecanut(Betelnut/Supari)", "Ragi (Finger Millet)", "Rubber", "Tapioca"];
 
 export default function Logistics() {
   const { t } = useI18n();
@@ -18,7 +18,7 @@ export default function Logistics() {
   const [transport, setTransport] = useState([]);
   const [storage, setStorage] = useState([]);
   const [booking, setBooking] = useState(null);
-  const [form, setForm] = useState({ crop: "Onion", days: 7 });
+  const [form, setForm] = useState({ crop: "Banana", days: 7 });
   const [confirmed, setConfirmed] = useState(null);
 
   const load = async () => {

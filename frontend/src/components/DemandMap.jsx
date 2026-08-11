@@ -11,9 +11,9 @@ export const DemandMap = ({ records }) => {
       <ResponsiveContainer width="100%" height="100%">
         <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
           <CartesianGrid stroke="hsl(45 21% 82%)" strokeDasharray="3 3" />
-          <XAxis type="number" dataKey="x" domain={[68, 92]} tick={{ fontSize: 10 }}
+          <XAxis type="number" dataKey="x" domain={[74, 81]} tick={{ fontSize: 10 }}
             tickFormatter={(v) => `${v}°E`} />
-          <YAxis type="number" dataKey="y" domain={[8, 32]} tick={{ fontSize: 10 }}
+          <YAxis type="number" dataKey="y" domain={[8, 16]} tick={{ fontSize: 10 }}
             tickFormatter={(v) => `${v}°N`} />
           <ZAxis type="number" dataKey="z" range={[80, 700]} />
           <Tooltip content={({ payload }) => {

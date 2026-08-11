@@ -44,8 +44,8 @@ class User(BaseModel):
 
 class RoleUpdate(BaseModel):
     role: str
-    district: Optional[str] = "Nashik"
-    state: Optional[str] = "Maharashtra"
+    district: Optional[str] = "Ernakulam"
+    state: Optional[str] = "Kerala"
 
 
 class ListingCreate(BaseModel):
@@ -53,8 +53,8 @@ class ListingCreate(BaseModel):
     quantity_quintal: float
     harvest_date: str
     expected_price: Optional[float] = None
-    district: Optional[str] = "Nashik"
-    state: Optional[str] = "Maharashtra"
+    district: Optional[str] = "Ernakulam"
+    state: Optional[str] = "Kerala"
     notes: Optional[str] = ""
 
 
@@ -77,13 +77,13 @@ class RecommendRequest(BaseModel):
     crop: str
     quantity_quintal: float
     harvest_date: str
-    district: Optional[str] = "Nashik"
-    state: Optional[str] = "Maharashtra"
+    district: Optional[str] = "Ernakulam"
+    state: Optional[str] = "Kerala"
 
 
 class WatchCreate(BaseModel):
     crop: str
-    state: Optional[str] = "Maharashtra"
+    state: Optional[str] = "Kerala"
     target_price: float
 
 
@@ -154,7 +154,7 @@ async def create_session(request: Request, response: Response):
         await db.users.insert_one({
             "user_id": user_id, "email": data["email"], "name": data["name"],
             "picture": data.get("picture"), "role": None,
-            "district": "Nashik", "state": "Maharashtra",
+            "district": "Ernakulam", "state": "Kerala",
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
     await db.user_sessions.insert_one({
@@ -194,20 +194,32 @@ async def logout(request: Request, response: Response):
 
 
 # ---------- Market prices (data.gov.in) ----------
+_price_cache = {}
+_CACHE_TTL = 900
+
+
 async def fetch_prices(commodity: Optional[str], state: Optional[str], limit: int = 40):
+    key = (commodity or "", state or "", limit)
+    hit = _price_cache.get(key)
+    now = datetime.now(timezone.utc).timestamp()
+    if hit and now - hit[0] < _CACHE_TTL:
+        return [dict(r) for r in hit[1]], hit[2]
     params = {"api-key": DATA_GOV_API_KEY, "format": "json", "limit": str(limit)}
     if commodity:
         params["filters[commodity]"] = commodity
     if state:
         params["filters[state]"] = state
     url = f"https://api.data.gov.in/resource/{DATA_GOV_RESOURCE_ID}"
+    recs = []
     try:
         async with httpx.AsyncClient(timeout=45, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"}) as hc:
             r = await hc.get(url, params=params)
-        recs = r.json().get("records", []) if r.status_code == 200 else []
+        body = r.json() if r.status_code == 200 else {}
+        recs = body.get("records", []) or []
+        if body.get("error"):
+            logger.warning(f"data.gov.in error: {body['error']}")
     except Exception as e:
         logger.warning(f"data.gov.in failed: {e}")
-        recs = []
     out = []
     for rec in recs:
         try:
@@ -226,11 +238,14 @@ async def fetch_prices(commodity: Optional[str], state: Optional[str], limit: in
             continue
     out = [o for o in out if o["modal_price"] > 0]
     if not out:
-        fb = [dict(f) for f in FALLBACK_PRICES]
+        fb = [dict(f) for f in FALLBACK_PRICES if not state or f["state"] == state]
+        if not fb:
+            fb = [dict(f) for f in FALLBACK_PRICES]
         if commodity:
             for f in fb:
                 f["commodity"] = commodity
         return fb, True
+    _price_cache[key] = (now, [dict(r) for r in out], False)
     return out, False
 
 
@@ -243,8 +258,9 @@ async def market_prices(commodity: Optional[str] = None, state: Optional[str] = 
 
 @api_router.get("/market/commodities")
 async def commodities():
-    return {"commodities": ["Onion", "Tomato", "Potato", "Wheat", "Soyabean", "Banana",
-                            "Rice", "Maize", "Cotton", "Grapes", "Cabbage", "Chilli", "Apple", "Brinjal"]}
+    return {"commodities": ["Banana", "Banana - Green", "Coconut", "Rice", "Tomato", "Onion",
+                            "Black pepper", "Arecanut(Betelnut/Supari)", "Ragi (Finger Millet)",
+                            "Rubber", "Tapioca", "Coffee", "Turmeric", "Groundnut", "Maize", "Brinjal", "Mango"]}
 
 
 # ---------- Listings & Offers ----------

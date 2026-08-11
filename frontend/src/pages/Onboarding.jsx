@@ -5,14 +5,17 @@ import { useAuth } from "@/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sprout, ShoppingBasket } from "lucide-react";
+
+const STATES = ["Kerala", "Tamil Nadu", "Karnataka"];
 
 export default function Onboarding() {
   const { user, setUser } = useAuth();
   const navigate = useNavigate();
   const [role, setRole] = useState("farmer");
-  const [district, setDistrict] = useState(user?.district || "Nashik");
-  const [state, setState] = useState(user?.state || "Maharashtra");
+  const [district, setDistrict] = useState(user?.district || "Ernakulam");
+  const [state, setState] = useState(STATES.includes(user?.state) ? user.state : "Kerala");
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -54,7 +57,12 @@ export default function Onboarding() {
           </div>
           <div>
             <Label htmlFor="state">State</Label>
-            <Input id="state" data-testid="state-input" value={state} onChange={(e) => setState(e.target.value)} className="mt-1.5" />
+            <Select value={state} onValueChange={setState}>
+              <SelectTrigger className="mt-1.5" data-testid="state-input"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {STATES.map((s) => <SelectItem key={s} value={s} data-testid={`state-${s}`}>{s}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 

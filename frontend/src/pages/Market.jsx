@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip, CartesianGrid } from "recharts";
 import { Loader2, AlertTriangle } from "lucide-react";
 
-const STATES = ["Maharashtra", "Madhya Pradesh", "Punjab", "Karnataka", "Gujarat", "Uttar Pradesh", "Telangana", "Rajasthan"];
+const STATES = ["Kerala", "Tamil Nadu", "Karnataka"];
 
 const SIGNAL_TONE = {
   high: "bg-destructive text-destructive-foreground",
@@ -18,8 +18,8 @@ const SIGNAL_TONE = {
 export default function Market() {
   const { t } = useI18n();
   const [commodities, setCommodities] = useState([]);
-  const [crop, setCrop] = useState("Onion");
-  const [state, setState] = useState("Maharashtra");
+  const [crop, setCrop] = useState("Banana");
+  const [state, setState] = useState("Kerala");
   const [rows, setRows] = useState([]);
   const [source, setSource] = useState("");
   const [insights, setInsights] = useState(null);

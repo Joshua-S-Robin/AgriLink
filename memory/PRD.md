@@ -11,7 +11,8 @@ AI recommends → farmer sells/stores/transports.
 - Auth: Emergent-managed Google login (roles: farmer, buyer)
 - AI: real LLM (OpenAI gpt-5.5 via EMERGENT_LLM_KEY)
 - Market prices: real external API (data.gov.in Agmarknet daily mandi prices)
-- Region: India (₹, quintal, Indian crops/mandis)
+- Region: South India — Kerala, Tamil Nadu, Karnataka (₹, quintal, local crops/mandis)
+- Languages: English, Hindi, Tamil, Malayalam
 - Design: agent-decided (Organic & Earthy — Manrope/Figtree, forest green + terracotta + sand)
 
 ## Architecture
@@ -22,7 +23,10 @@ AI recommends → farmer sells/stores/transports.
 
 ## Implemented (2026-06)
 - Google login + role/location onboarding
-- Multi-language UI: English, Hindi (हिंदी), Marathi (मराठी) with persisted language switcher
+- Multi-language UI: English, Hindi (हिंदी), Tamil (தமிழ்), Malayalam (മലയാളം) with persisted language switcher
+- Coverage limited to Kerala, Tamil Nadu and Karnataka: transporters, cold storage, demand cities, crops and
+  the mandi state filter all use South Indian data. Kerala often has no AGMARKNET records for a given day,
+  so Kerala shows clearly-labelled demo prices while Tamil Nadu / Karnataka return live data.
 - Price rise alerts: farmer sets a target ₹/quintal watch; a background loop checks live AGMARKNET prices every 30 min
   and raises an alert on target hit or a >5% rise
 - Booking confirmation: transport and cold-storage bookings with confirmation code, cost estimate, capacity checks
