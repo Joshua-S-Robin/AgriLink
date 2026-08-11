@@ -291,6 +291,41 @@ def test_nearby_buyer_and_storage_matching(actors, state):
         assert isinstance(storage["suitable"], bool) and isinstance(storage["needs_cold_storage"], bool)
 
 
+def test_market_prices_distinct_by_crop_market_and_state_with_working_insights():
+    """Fallback mandi rows stay deterministic while varying by crop, market, and state."""
+    crops = ["Banana", "Coconut", "Black pepper", "Tomato"]
+    by_crop = {}
+    for crop in crops:
+        first = assert_ok(requests.get(
+            f"{API}/market/prices", params={"commodity": crop, "state": "Kerala", "limit": 50}, timeout=60))
+        second = assert_ok(requests.get(
+            f"{API}/market/prices", params={"commodity": crop, "state": "Kerala", "limit": 50}, timeout=60))
+        assert first["records"] == second["records"]
+        assert first["count"] == len(first["records"]) > 1
+        assert all(row["commodity"] == crop for row in first["records"])
+        modal_prices = [row["modal_price"] for row in first["records"]]
+        assert len(set(modal_prices)) > 1, f"{crop} has identical prices across all markets"
+        by_crop[crop] = tuple(sorted(modal_prices))
+
+        insights = assert_ok(requests.get(
+            f"{API}/market/insights", params={"commodity": crop, "state": "Kerala"}, timeout=60))
+        assert insights["commodity"] == crop
+        assert insights["markets_covered"] == len(first["records"])
+        assert insights["best"]["modal_price"] >= insights["worst"]["modal_price"]
+        assert insights["anomaly_signal"] in {"low", "moderate", "high"}
+
+    assert len(set(by_crop.values())) == len(crops), "Different crops returned identical modal-price sets"
+
+    kerala = assert_ok(requests.get(
+        f"{API}/market/prices", params={"commodity": "Banana", "state": "Kerala"}, timeout=60))
+    tamil_nadu = assert_ok(requests.get(
+        f"{API}/market/prices", params={"commodity": "Banana", "state": "Tamil Nadu"}, timeout=60))
+    assert all(row["state"] == "Kerala" for row in kerala["records"])
+    assert all(row["state"] == "Tamil Nadu" for row in tamil_nadu["records"])
+    assert sorted(row["modal_price"] for row in kerala["records"]) != sorted(
+        row["modal_price"] for row in tamil_nadu["records"])
+
+
 def test_regression_market_demand_calculator_alerts_and_recommendation(actors):
     """Existing market, demand, calculator, alerts and recommendation APIs remain functional."""
     market = assert_ok(requests.get(f"{API}/market/prices", params={"commodity": "Banana", "state": "Kerala", "limit": 5}, timeout=60))

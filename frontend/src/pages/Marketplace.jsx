@@ -82,7 +82,6 @@ export default function Marketplace() {
                 </Button>
               </div>
             )}
-            )}
           </div>
         ))}
       </div>

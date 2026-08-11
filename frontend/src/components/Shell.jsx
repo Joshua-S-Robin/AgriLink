@@ -7,7 +7,7 @@ import {
   Leaf, LayoutDashboard, LineChart, Store, Truck, LogOut, Menu, MessageSquare,
   Recycle, Sprout, ClipboardList, BookOpen, IndianRupee, ChevronDown,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const PRIMARY = [
   { to: "/dashboard", key: "dashboard", label: "Dashboard", icon: LayoutDashboard, id: "nav-dashboard" },
@@ -32,6 +32,16 @@ export const Shell = ({ children }) => {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
+  const moreRef = useRef(null);
+
+  useEffect(() => {
+    if (!more) return;
+    const onDown = (e) => { if (!moreRef.current?.contains(e.target)) setMore(false); };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [more]);
+
+  useEffect(() => { setMore(false); setOpen(false); }, [pathname]);
 
   const cls = (active) =>
     `px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -54,7 +64,7 @@ export const Shell = ({ children }) => {
                 {n.key === "dashboard" || n.key === "market" || n.key === "marketplace" ? t(n.key) : n.label}
               </Link>
             ))}
-            <div className="relative" onMouseLeave={() => setMore(false)}>
+            <div className="relative" ref={moreRef}>
               <button onClick={() => setMore(!more)} data-testid="nav-more-btn"
                 className={cls(MORE.some((m) => m.to === pathname))}>
                 More <ChevronDown className="w-3.5 h-3.5 inline ml-1" />

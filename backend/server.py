@@ -257,6 +257,30 @@ _price_cache = {}
 _CACHE_TTL = 900
 
 
+def _norm_crop(commodity: str) -> str:
+    name = (commodity or "").split(" - ")[0].split("(")[0].strip()
+    return name
+
+
+def _fallback_rows(commodity: Optional[str], state: Optional[str]):
+    """Deterministic per-day mandi prices, distinct for every produce and market."""
+    import hashlib
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    crop = commodity or "Banana"
+    base = BASE_PRICES.get(_norm_crop(crop), 2200)
+    markets = [f for f in FALLBACK_PRICES if not state or f["state"] == state] or FALLBACK_PRICES
+    rows = []
+    for f in markets:
+        h = int(hashlib.sha256(f"{_norm_crop(crop)}|{f['market']}|{day}".encode()).hexdigest()[:8], 16)
+        swing = ((h % 2201) - 1100) / 10000  # deterministic +/-11% per market per day
+        modal = round(base * STATE_FACTOR.get(f["state"], 1.0) * (1 + swing))
+        rows.append({"market": f["market"], "district": f["district"], "state": f["state"],
+                     "commodity": crop, "variety": "",
+                     "min_price": round(modal * 0.88), "max_price": round(modal * 1.14),
+                     "modal_price": modal, "arrival_date": day})
+    return rows
+
+
 async def fetch_prices(commodity: Optional[str], state: Optional[str], limit: int = 40, district: Optional[str] = None):
     key = (commodity or "", state or "", district or "", limit)
     hit = _price_cache.get(key)
@@ -299,13 +323,7 @@ async def fetch_prices(commodity: Optional[str], state: Optional[str], limit: in
             continue
     out = [o for o in out if o["modal_price"] > 0]
     if not out:
-        fb = [dict(f) for f in FALLBACK_PRICES if not state or f["state"] == state]
-        if not fb:
-            fb = [dict(f) for f in FALLBACK_PRICES]
-        if commodity:
-            for f in fb:
-                f["commodity"] = commodity
-        return fb, True
+        return _fallback_rows(commodity, state), True
     _price_cache[key] = (now, [dict(r) for r in out], False)
     return out, False
 
