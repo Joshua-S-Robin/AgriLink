@@ -3,6 +3,10 @@ import { api } from "@/api";
 import { useAuth } from "@/AuthContext";
 import { useI18n } from "@/i18n";
 import { Shell } from "@/components/Shell";
+import { useNavigate } from "react-router-dom";
+import { MatchDialog } from "@/components/MatchDialog";
+import { ProfitCalculator } from "@/components/ProfitCalculator";
+import { ReputationCard, RateFarmerCard } from "@/components/Reputation";
 import { DemandMap } from "@/components/DemandMap";
 import { LocationEditor } from "@/components/LocationEditor";
 import { Button } from "@/components/ui/button";
@@ -12,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import {
   Sparkles, Loader2, Trash2, Bell, IndianRupee, TrendingUp, Warehouse, Truck, Package, BellPlus, Ticket, MapPinned,
+  Users, MessageSquare,
 } from "lucide-react";
 
 const CROPS = ["Banana", "Banana - Green", "Coconut", "Rice", "Tomato", "Onion", "Black pepper", "Arecanut(Betelnut/Supari)", "Ragi (Finger Millet)", "Rubber", "Tapioca", "Coffee"];
@@ -31,6 +36,8 @@ export default function Dashboard() {
   const [alerts, setAlerts] = useState([]);
   const [mapData, setMapData] = useState({ demand: [], buyers: [], listings: [], farm: null });
   const [pinMode, setPinMode] = useState(false);
+  const [matchListing, setMatchListing] = useState(null);
+  const navigate = useNavigate();
   const [watches, setWatches] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [target, setTarget] = useState(2500);
@@ -229,6 +236,17 @@ export default function Dashboard() {
       )}
 
       {!isBuyer && (
+        <div className="mt-8">
+          <ReputationCard farmerId={user?.user_id} />
+        </div>
+      )}
+      {isBuyer && (
+        <div className="mt-8">
+          <RateFarmerCard onRated={load} />
+        </div>
+      )}
+
+      {!isBuyer && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4">
           <div className="lg:col-span-5 bg-card border border-border rounded-xl p-6" data-testid="calculator-card">
             <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><IndianRupee className="w-5 h-5 text-accent" /> {t("expectedIncome")}</h2>
@@ -262,15 +280,21 @@ export default function Dashboard() {
             <div className="mt-4 space-y-3">
               {listings.length === 0 && <p className="text-muted-foreground text-sm">{t("noListings")}</p>}
               {listings.map((l) => (
-                <div key={l.listing_id} className="flex items-center justify-between border border-border rounded-lg p-4" data-testid={`listing-${l.listing_id}`}>
+                <div key={l.listing_id} className="flex flex-wrap items-center justify-between gap-2 border border-border rounded-lg p-4" data-testid={`listing-${l.listing_id}`}>
                   <div>
                     <p className="font-semibold">{l.crop} · {l.quantity_quintal} qtl</p>
                     <p className="text-sm text-muted-foreground">{l.harvest_date} · {l.status}
                       {l.expected_price ? ` · ₹${l.expected_price}` : ""}</p>
                   </div>
-                  <Button variant="ghost" size="icon" onClick={() => removeListing(l.listing_id)} data-testid={`delete-listing-${l.listing_id}`}>
-                    <Trash2 className="w-4 h-4 text-destructive" />
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" size="sm" className="rounded-lg" onClick={() => setMatchListing(l)}
+                      data-testid={`find-buyer-${l.listing_id}`}>
+                      <Users className="w-4 h-4 mr-2" /> Find another buyer
+                    </Button>
+                    <Button variant="ghost" size="icon" onClick={() => removeListing(l.listing_id)} data-testid={`delete-listing-${l.listing_id}`}>
+                      <Trash2 className="w-4 h-4 text-destructive" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -297,6 +321,10 @@ export default function Dashboard() {
                       <Button size="sm" variant="outline" className="rounded-lg" onClick={() => actOffer(o.offer_id, "reject")} data-testid={`reject-${o.offer_id}`}>{t("reject")}</Button>
                     </div>
                   )}
+                  <Button size="sm" variant="ghost" className="rounded-lg" data-testid={`chat-offer-${o.offer_id}`}
+                    onClick={() => navigate("/messages", { state: { peer: { user_id: isBuyer ? o.farmer_id : o.buyer_id, name: isBuyer ? o.crop + " farmer" : o.buyer_name } } })}>
+                    <MessageSquare className="w-4 h-4" />
+                  </Button>
                 </div>
               ))}
             </div>
@@ -338,11 +366,14 @@ export default function Dashboard() {
                   <div>
                     <p className="font-semibold">{b.partner_name} · {b.kind}</p>
                     <p className="text-sm text-muted-foreground">
-                      {t("bookingCode")} {b.code} · {b.crop} · {b.quantity_quintal} qtl · ₹{b.estimated_cost.toLocaleString("en-IN")} · {b.status}
+                      {t("bookingCode")} {b.code} · {b.crop} · {b.quantity_quintal} qtl · ₹{b.estimated_cost.toLocaleString("en-IN")}
+                      <span className={`ml-2 text-xs px-2 py-0.5 rounded-full font-semibold ${
+                        b.status === "BOOKED" ? "bg-accent text-accent-foreground" : "bg-destructive text-destructive-foreground"}`}
+                        data-testid={`booking-status-${b.booking_id}`}>{b.status}</span>
                     </p>
                     <p className="text-sm text-muted-foreground">{b.partner_phone}</p>
                   </div>
-                  {b.status === "confirmed" && (
+                  {b.status === "BOOKED" && (
                     <Button size="sm" variant="outline" className="rounded-lg" onClick={() => cancelBooking(b.booking_id)} data-testid={`cancel-booking-${b.booking_id}`}>{t("cancel")}</Button>
                   )}
                 </div>
@@ -407,6 +438,9 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {!isBuyer && <div className="mt-4"><ProfitCalculator /></div>}
+      <MatchDialog listing={matchListing} onClose={() => setMatchListing(null)} />
     </Shell>
   );
 }

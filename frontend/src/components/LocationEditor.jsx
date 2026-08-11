@@ -4,7 +4,7 @@ import { useAuth } from "@/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { MapPin, Pencil } from "lucide-react";
@@ -53,7 +53,9 @@ export const LocationEditor = () => {
         </button>
       </DialogTrigger>
       <DialogContent data-testid="location-dialog">
-        <DialogHeader><DialogTitle>Edit your location</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Edit your location</DialogTitle>
+          <DialogDescription>Set your district, state and farm pin for accurate matching.</DialogDescription>
+        </DialogHeader>
         <div className="space-y-4">
           <div>
             <Label>State</Label>

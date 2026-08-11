@@ -5,7 +5,7 @@ import { Shell } from "@/components/Shell";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Truck, Warehouse, Snowflake, MapPin, Phone, CheckCircle2 } from "lucide-react";
 
@@ -123,7 +123,9 @@ export default function Logistics() {
 
       <Dialog open={!!booking} onOpenChange={(o) => !o && setBooking(null)}>
         <DialogContent data-testid="booking-dialog">
-          <DialogHeader><DialogTitle>{booking?.partner?.name}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{booking?.partner?.name}</DialogTitle>
+            <DialogDescription>Review the details and confirm your booking.</DialogDescription>
+          </DialogHeader>
           <div className="space-y-4">
             <div>
               <Label>{t("crop")}</Label>
@@ -161,7 +163,9 @@ export default function Logistics() {
         <DialogContent data-testid="booking-confirmed-dialog">
           <DialogHeader><DialogTitle className="flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-accent" /> {t("bookingCode")} {confirmed?.code}
-          </DialogTitle></DialogHeader>
+          </DialogTitle>
+            <DialogDescription>Your booking is confirmed. Keep this code for reference.</DialogDescription>
+          </DialogHeader>
           <div className="space-y-2 text-sm">
             <p className="font-semibold text-base">{confirmed?.partner_name}</p>
             <p className="text-muted-foreground">{confirmed?.crop} · {confirmed?.quantity_quintal} quintal</p>

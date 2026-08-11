@@ -1,22 +1,42 @@
+import { useState } from "react";
+import { api } from "@/api";
+import { useAuth } from "@/AuthContext";
 import { Button } from "@/components/ui/button";
-import { Leaf, TrendingUp, Warehouse, Truck, Sparkles, IndianRupee } from "lucide-react";
-
-const login = () => {
-  // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-  const redirectUrl = window.location.origin + "/dashboard";
-  window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
-};
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
+import { Leaf, TrendingUp, Warehouse, Truck, Sparkles, IndianRupee, MessageSquare, Recycle, Sprout, Star } from "lucide-react";
 
 const FEATURES = [
-  { icon: TrendingUp, t: "Live mandi prices", d: "Real Agmarknet data across nearby markets, ranked by modal price." },
+  { icon: TrendingUp, t: "Live crop prices", d: "Daily rates per crop and state, identical for every user." },
   { icon: Sparkles, t: "Sell, Store or Move", d: "AI weighs price trend, perishability and distance to pick the best move." },
-  { icon: Warehouse, t: "Cold storage nearby", d: "Free capacity, daily rates and temperature range at a glance." },
-  { icon: Truck, t: "Transport matching", d: "Vehicles that fit your quantity, with cost estimates per trip." },
-  { icon: IndianRupee, t: "Income calculator", d: "Net earnings after transport, storage, commission and spoilage." },
-  { icon: Leaf, t: "Buyer marketplace", d: "List produce, receive offers, accept the best one directly." },
+  { icon: MessageSquare, t: "Buyer ↔ farmer chat", d: "Message with photos, straight from a produce listing." },
+  { icon: Warehouse, t: "Storage & transport", d: "Book nearby cold storage or a truck, cancel any time." },
+  { icon: Recycle, t: "Crop waste market", d: "Sell rejected or excess produce for feed, compost or processing." },
+  { icon: Sprout, t: "Seed marketplace", d: "Browse seeds by crop, variety, price and seller." },
+  { icon: Star, t: "Ratings & reputation", d: "Buyers rate farmers; reputation is built from real activity." },
+  { icon: IndianRupee, t: "Actual profit", d: "Revenue minus every real input cost, saved season by season." },
+  { icon: Truck, t: "Buyer & storage matching", d: "Find another buyer or nearby storage for unsold produce." },
 ];
 
 export default function Landing() {
+  const { setUser } = useAuth();
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("farmer");
+  const [busy, setBusy] = useState(false);
+
+  const enter = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post("/auth/guest", { name, role });
+      setUser(data.user);
+      window.location.href = "/dashboard";
+    } catch {
+      toast.error("Could not start guest session");
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-screen grain">
       <header className="bg-background border-b border-border/60">
@@ -27,25 +47,44 @@ export default function Landing() {
             </span>
             <span className="font-head font-extrabold text-lg">AgriLink</span>
           </div>
-          <Button onClick={login} data-testid="login-btn-top" className="rounded-lg">Sign in with Google</Button>
+          <span className="text-sm text-muted-foreground hidden sm:block">Kerala · Tamil Nadu · Karnataka</span>
         </div>
       </header>
 
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-16 pb-12">
-        <p className="text-sm font-semibold text-accent uppercase tracking-widest rise">Post-harvest intelligence</p>
-        <h1 className="mt-4 text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tighter text-primary max-w-3xl rise" style={{ animationDelay: "80ms" }}>
-          Stop selling in panic.<br />Start selling on data.
-        </h1>
-        <p className="mt-6 text-base md:text-lg text-muted-foreground max-w-2xl rise" style={{ animationDelay: "160ms" }}>
-          AgriLink connects farmers, buyers, transporters and cold storage in one place — then tells you
-          whether to <span className="text-foreground font-semibold">sell now, store, or transport</span> your harvest.
-        </p>
-        <div className="mt-8 flex flex-wrap gap-3 rise" style={{ animationDelay: "240ms" }}>
-          <Button onClick={login} size="lg" data-testid="login-btn-hero"
-            className="rounded-lg transition-transform hover:-translate-y-[1px]">
-            Get started free
-          </Button>
-          <span className="text-sm text-muted-foreground self-center">Farmers & buyers · ₹ per quintal · India</span>
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-16 pb-12 grid lg:grid-cols-2 gap-12 items-start">
+        <div>
+          <p className="text-sm font-semibold text-accent uppercase tracking-widest rise">Post-harvest intelligence</p>
+          <h1 className="mt-4 text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tighter text-primary rise" style={{ animationDelay: "80ms" }}>
+            Stop selling in panic.<br />Start selling on data.
+          </h1>
+          <p className="mt-6 text-base md:text-lg text-muted-foreground max-w-xl rise" style={{ animationDelay: "160ms" }}>
+            AgriLink connects farmers, buyers, transporters and cold storage — then tells you whether to
+            <span className="text-foreground font-semibold"> sell now, store, or transport</span> your harvest.
+          </p>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl p-6 rise" style={{ animationDelay: "240ms" }} data-testid="guest-login-card">
+          <h2 className="text-xl font-bold tracking-tight">Continue as guest</h2>
+          <p className="text-sm text-muted-foreground mt-1">No sign-up. Pick how you want to use AgriLink.</p>
+          <div className="mt-5 space-y-4">
+            <div>
+              <Label htmlFor="guest-name">Your name (optional)</Label>
+              <Input id="guest-name" className="mt-1.5" value={name} data-testid="guest-name-input"
+                onChange={(e) => setName(e.target.value)} placeholder="e.g. Anil" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {[["farmer", "I'm a Farmer"], ["buyer", "I'm a Buyer"]].map(([v, label]) => (
+                <button key={v} data-testid={`guest-role-${v}`} onClick={() => setRole(v)}
+                  className={`p-4 rounded-xl border text-left transition-colors ${
+                    role === v ? "border-primary bg-accent/10" : "border-border hover:border-primary/40"}`}>
+                  <span className="font-semibold text-sm">{label}</span>
+                </button>
+              ))}
+            </div>
+            <Button onClick={enter} disabled={busy} className="w-full rounded-lg" data-testid="guest-login-btn">
+              {busy ? "Starting…" : "Enter as guest"}
+            </Button>
+          </div>
         </div>
       </section>
 
@@ -53,7 +92,7 @@ export default function Landing() {
         {FEATURES.map((f, i) => (
           <div key={f.t} data-testid={`feature-${i}`}
             className="bg-card border border-border rounded-xl p-6 rise transition-colors hover:border-primary/40"
-            style={{ animationDelay: `${300 + i * 60}ms` }}>
+            style={{ animationDelay: `${300 + i * 50}ms` }}>
             <f.icon className="w-5 h-5 text-accent" />
             <h3 className="mt-4 text-lg font-semibold">{f.t}</h3>
             <p className="mt-1.5 text-sm text-muted-foreground">{f.d}</p>

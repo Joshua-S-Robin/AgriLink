@@ -1,18 +1,22 @@
 import "@/App.css";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/AuthContext";
 import { I18nProvider } from "@/i18n";
-import { AuthCallback } from "@/components/AuthCallback";
 import Landing from "@/pages/Landing";
-import Onboarding from "@/pages/Onboarding";
 import Dashboard from "@/pages/Dashboard";
 import Market from "@/pages/Market";
+import LivePrices from "@/pages/LivePrices";
 import Marketplace from "@/pages/Marketplace";
 import Logistics from "@/pages/Logistics";
+import Messages from "@/pages/Messages";
+import WasteMarket from "@/pages/WasteMarket";
+import Seeds from "@/pages/Seeds";
+import Requests from "@/pages/Requests";
+import Guide from "@/pages/Guide";
 import { Leaf } from "lucide-react";
 
-const Protected = ({ children, needRole = true }) => {
+const Protected = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
     return (
@@ -22,25 +26,14 @@ const Protected = ({ children, needRole = true }) => {
     );
   }
   if (!user) return <Navigate to="/" replace />;
-  if (needRole && !user.role) return <Navigate to="/onboarding" replace />;
   return children;
 };
 
-function AppRouter() {
-  const location = useLocation();
-  if (location.hash?.includes("session_id=")) return <AuthCallback />;
-  return (
-    <Routes>
-      <Route path="/" element={<Landing />} />
-      <Route path="/onboarding" element={<Protected needRole={false}><Onboarding /></Protected>} />
-      <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
-      <Route path="/market" element={<Protected><Market /></Protected>} />
-      <Route path="/marketplace" element={<Protected><Marketplace /></Protected>} />
-      <Route path="/logistics" element={<Protected><Logistics /></Protected>} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
-  );
-}
+const ROUTES = [
+  ["/dashboard", Dashboard], ["/market", Market], ["/prices", LivePrices],
+  ["/marketplace", Marketplace], ["/logistics", Logistics], ["/messages", Messages],
+  ["/waste", WasteMarket], ["/seeds", Seeds], ["/requests", Requests], ["/guide", Guide],
+];
 
 export default function App() {
   return (
@@ -48,7 +41,13 @@ export default function App() {
       <BrowserRouter>
         <I18nProvider>
           <AuthProvider>
-            <AppRouter />
+            <Routes>
+              <Route path="/" element={<Landing />} />
+              {ROUTES.map(([path, Page]) => (
+                <Route key={path} path={path} element={<Protected><Page /></Protected>} />
+              ))}
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
             <Toaster />
           </AuthProvider>
         </I18nProvider>

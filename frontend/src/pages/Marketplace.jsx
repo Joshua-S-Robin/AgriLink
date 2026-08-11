@@ -3,10 +3,13 @@ import { api } from "@/api";
 import { useAuth } from "@/AuthContext";
 import { useI18n } from "@/i18n";
 import { Shell } from "@/components/Shell";
+import { Stars } from "@/components/Reputation";
+import { useNavigate } from "react-router-dom";
+import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { MapPin, CalendarDays } from "lucide-react";
 
@@ -16,8 +19,17 @@ export default function Marketplace() {
   const [listings, setListings] = useState([]);
   const [active, setActive] = useState(null);
   const [offer, setOffer] = useState({ price_per_quintal: "", quantity_quintal: "", message: "" });
+  const [reps, setReps] = useState({});
+  const navigate = useNavigate();
 
-  const load = () => api.get("/listings").then((r) => setListings(r.data));
+  const load = () => api.get("/listings").then(async (r) => {
+    setListings(r.data);
+    const ids = [...new Set(r.data.map((l) => l.farmer_id))];
+    const results = await Promise.allSettled(ids.map((id) => api.get(`/farmers/${id}/profile`)));
+    const map = {};
+    results.forEach((res, i) => { if (res.status === "fulfilled") map[ids[i]] = res.value.data; });
+    setReps(map);
+  });
   useEffect(() => { load(); }, []);
 
   const sendOffer = async () => {
@@ -47,14 +59,29 @@ export default function Marketplace() {
           <div key={l.listing_id} className="bg-card border border-border rounded-xl p-5" data-testid={`mp-listing-${l.listing_id}`}>
             <h3 className="text-lg font-semibold">{l.crop}</h3>
             <p className="text-sm text-muted-foreground">{l.quantity_quintal} quintal · by {l.farmer_name}</p>
+            {reps[l.farmer_id] && (
+              <p className="mt-2 flex items-center gap-2 text-sm" data-testid={`rep-${l.farmer_id}`}>
+                <Stars value={reps[l.farmer_id].average_rating || 0} size="w-3.5 h-3.5" />
+                <span className="text-muted-foreground">
+                  {reps[l.farmer_id].average_rating ? `${reps[l.farmer_id].average_rating}` : "new"} · reputation {reps[l.farmer_id].reputation_score}/100
+                </span>
+              </p>
+            )}
             <p className="mt-2 text-sm text-muted-foreground flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {l.district}, {l.state}</p>
             <p className="text-sm text-muted-foreground flex items-center gap-1 mt-1"><CalendarDays className="w-3.5 h-3.5" /> Harvested {l.harvest_date}</p>
             {l.expected_price && <p className="mt-3 text-xl font-bold text-primary">₹{l.expected_price}/qtl asked</p>}
             {user?.role === "buyer" && l.farmer_id !== user.user_id && (
-              <Button className="mt-4 w-full rounded-lg" data-testid={`offer-btn-${l.listing_id}`}
-                onClick={() => { setActive(l); setOffer({ ...offer, quantity_quintal: l.quantity_quintal }); }}>
-                {t("sendOffer")}
-              </Button>
+              <div className="mt-4 flex gap-2">
+                <Button className="flex-1 rounded-lg" data-testid={`offer-btn-${l.listing_id}`}
+                  onClick={() => { setActive(l); setOffer({ ...offer, quantity_quintal: l.quantity_quintal }); }}>
+                  {t("sendOffer")}
+                </Button>
+                <Button variant="outline" size="icon" className="rounded-lg shrink-0" data-testid={`message-farmer-${l.listing_id}`}
+                  onClick={() => navigate("/messages", { state: { peer: { user_id: l.farmer_id, name: l.farmer_name } } })}>
+                  <MessageSquare className="w-4 h-4" />
+                </Button>
+              </div>
+            )}
             )}
           </div>
         ))}
@@ -62,7 +89,9 @@ export default function Marketplace() {
 
       <Dialog open={!!active} onOpenChange={(o) => !o && setActive(null)}>
         <DialogContent data-testid="offer-dialog">
-          <DialogHeader><DialogTitle>Offer for {active?.crop}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Offer for {active?.crop}</DialogTitle>
+            <DialogDescription>Enter your price and quantity to send an offer to the farmer.</DialogDescription>
+          </DialogHeader>
           <div className="space-y-4">
             <div>
               <Label>{t("price")}</Label>

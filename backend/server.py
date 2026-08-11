@@ -44,6 +44,13 @@ class User(BaseModel):
     farm_lon: Optional[float] = None
 
 
+class GuestLogin(BaseModel):
+    name: Optional[str] = None
+    role: str = "farmer"
+    district: Optional[str] = "Ernakulam"
+    state: Optional[str] = "Kerala"
+
+
 class FarmPin(BaseModel):
     lat: float
     lon: float
@@ -179,6 +186,30 @@ async def create_session(request: Request, response: Response):
                         secure=True, samesite="none", path="/", max_age=7 * 24 * 3600)
     user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
     return User(**user_doc)
+
+
+@api_router.post("/auth/guest")
+async def guest_login(payload: GuestLogin, response: Response):
+    if payload.role not in ("farmer", "buyer"):
+        raise HTTPException(status_code=400, detail="role must be farmer or buyer")
+    user_id = f"guest_{uuid.uuid4().hex[:12]}"
+    token = f"guest_{uuid.uuid4().hex}"
+    name = (payload.name or "").strip() or f"Guest {payload.role.title()}"
+    await db.users.insert_one({
+        "user_id": user_id, "email": f"{user_id}@guest.agrilink", "name": name,
+        "picture": None, "role": payload.role, "guest": True,
+        "district": payload.district, "state": payload.state,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    await db.user_sessions.insert_one({
+        "user_id": user_id, "session_token": token,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    response.set_cookie("session_token", token, httponly=True, secure=True,
+                        samesite="none", path="/", max_age=30 * 24 * 3600)
+    doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    return {"user": User(**doc), "session_token": token}
 
 
 @api_router.get("/auth/me", response_model=User)
@@ -397,6 +428,8 @@ async def create_offer(payload: OfferCreate, user: User = Depends(get_current_us
         raise HTTPException(status_code=400, detail="Listing is no longer open")
     if listing["farmer_id"] == user.user_id:
         raise HTTPException(status_code=400, detail="You cannot bid on your own listing")
+    if user.role != "buyer":
+        raise HTTPException(status_code=403, detail="Only buyers can make offers")
     if payload.price_per_quintal <= 0 or payload.quantity_quintal <= 0:
         raise HTTPException(status_code=400, detail="Price and quantity must be greater than 0")
     if payload.quantity_quintal > listing["quantity_quintal"]:
@@ -469,7 +502,7 @@ async def transport(quantity_quintal: float = 10, refrigerated: Optional[bool] =
 @api_router.get("/storage")
 async def storage(quantity_quintal: float = 10, district: Optional[str] = None):
     booked = {}
-    async for b in db.bookings.find({"kind": "storage", "status": "confirmed"}, {"_id": 0}):
+    async for b in db.bookings.find({"kind": "storage", "status": "BOOKED"}, {"_id": 0}):
         booked[b["partner_id"]] = booked.get(b["partner_id"], 0) + b["quantity_quintal"]
     rows = []
     for s in STORAGES:
@@ -516,13 +549,13 @@ async def create_booking(payload: BookingCreate, user: User = Depends(get_curren
         "days": payload.days,
         "distance_km": payload.distance_km,
         "estimated_cost": round(cost),
-        "status": "confirmed",
+        "status": "BOOKED",
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.bookings.insert_one(dict(booking))
     await db.alerts.insert_one({
         "alert_id": f"alr_{uuid.uuid4().hex[:8]}", "user_id": user.user_id, "type": "booking",
-        "title": f"{payload.kind.title()} booking confirmed · {booking['code']}",
+        "title": f"{payload.kind.title()} BOOKED · {booking['code']}",
         "body": f"{partner['name']} · {payload.quantity_quintal} quintal · ₹{booking['estimated_cost']:,} estimated.",
         "created_at": datetime.now(timezone.utc).isoformat(), "read": False,
     })
@@ -536,11 +569,19 @@ async def my_bookings(user: User = Depends(get_current_user)):
 
 @api_router.delete("/bookings/{booking_id}")
 async def cancel_booking(booking_id: str, user: User = Depends(get_current_user)):
-    res = await db.bookings.update_one({"booking_id": booking_id, "user_id": user.user_id},
-                                       {"$set": {"status": "cancelled"}})
+    res = await db.bookings.update_one(
+        {"booking_id": booking_id, "user_id": user.user_id},
+        {"$set": {"status": "CANCELLED", "cancelled_at": datetime.now(timezone.utc).isoformat()}})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Booking not found")
-    return {"ok": True}
+    booking = await db.bookings.find_one({"booking_id": booking_id}, {"_id": 0})
+    await db.alerts.insert_one({
+        "alert_id": f"alr_{uuid.uuid4().hex[:8]}", "user_id": user.user_id, "type": "booking",
+        "title": f"{booking['kind'].title()} booking CANCELLED · {booking['code']}",
+        "body": f"{booking['partner_name']} · {booking['quantity_quintal']} quintal.",
+        "created_at": datetime.now(timezone.utc).isoformat(), "read": False,
+    })
+    return booking
 
 
 # ---------- Price watches & rise alerts ----------
@@ -780,6 +821,434 @@ def _rule_based(ctx):
                                  else (ctx["storage_options"][0]["name"] if ctx["storage_options"] else "Local mandi")),
         "risk": "Prices can swing daily; recheck before dispatch.",
     }
+
+
+# ---------- Messaging ----------
+class MessageCreate(BaseModel):
+    to_user_id: str
+    text: Optional[str] = ""
+    image: Optional[str] = None
+    listing_id: Optional[str] = None
+    context: Optional[str] = None
+
+
+def _conv_id(a: str, b: str):
+    return "conv_" + "_".join(sorted([a, b]))
+
+
+@api_router.post("/messages")
+async def send_message(payload: MessageCreate, user: User = Depends(get_current_user)):
+    if payload.to_user_id == user.user_id:
+        raise HTTPException(status_code=400, detail="Cannot message yourself")
+    if not (payload.text or "").strip() and not payload.image:
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+    if payload.image and len(payload.image) > 4_000_000:
+        raise HTTPException(status_code=400, detail="Image too large (max ~3 MB)")
+    other = await db.users.find_one({"user_id": payload.to_user_id}, {"_id": 0})
+    if not other:
+        raise HTTPException(status_code=404, detail="Recipient not found")
+    cid = _conv_id(user.user_id, payload.to_user_id)
+    now = datetime.now(timezone.utc).isoformat()
+    msg = {
+        "message_id": f"msg_{uuid.uuid4().hex[:10]}", "conversation_id": cid,
+        "from_user_id": user.user_id, "from_name": user.name,
+        "to_user_id": payload.to_user_id, "text": (payload.text or "").strip(),
+        "image": payload.image, "listing_id": payload.listing_id, "created_at": now,
+    }
+    await db.messages.insert_one(dict(msg))
+    await db.conversations.update_one(
+        {"conversation_id": cid},
+        {"$set": {"conversation_id": cid, "participants": sorted([user.user_id, payload.to_user_id]),
+                  "last_message": msg["text"] or "📷 Photo", "last_at": now,
+                  "context": payload.context, "listing_id": payload.listing_id,
+                  f"names.{user.user_id}": user.name, f"names.{payload.to_user_id}": other["name"],
+                  f"roles.{user.user_id}": user.role, f"roles.{payload.to_user_id}": other.get("role")}},
+        upsert=True)
+    await db.alerts.insert_one({
+        "alert_id": f"alr_{uuid.uuid4().hex[:8]}", "user_id": payload.to_user_id, "type": "message",
+        "title": f"New message from {user.name}",
+        "body": msg["text"][:120] or "Sent a photo", "created_at": now, "read": False,
+    })
+    return msg
+
+
+@api_router.get("/conversations")
+async def conversations(user: User = Depends(get_current_user)):
+    convs = await db.conversations.find({"participants": user.user_id}, {"_id": 0}).sort("last_at", -1).to_list(100)
+    out = []
+    for c in convs:
+        other_id = next((p for p in c["participants"] if p != user.user_id), None)
+        out.append({**c, "other_user_id": other_id,
+                    "other_name": (c.get("names") or {}).get(other_id, "User"),
+                    "other_role": (c.get("roles") or {}).get(other_id)})
+    return out
+
+
+@api_router.get("/conversations/{other_user_id}/messages")
+async def conversation_messages(other_user_id: str, user: User = Depends(get_current_user)):
+    cid = _conv_id(user.user_id, other_user_id)
+    return await db.messages.find({"conversation_id": cid}, {"_id": 0}).sort("created_at", 1).to_list(500)
+
+
+# ---------- Live crop prices (deterministic, shared by all users) ----------
+BASE_PRICES = {
+    "Banana": 2400, "Coconut": 3100, "Rice": 2550, "Tomato": 1900, "Onion": 2300,
+    "Black pepper": 62000, "Arecanut": 41000, "Ragi": 3450, "Rubber": 18500,
+    "Tapioca": 1450, "Coffee": 26500, "Turmeric": 14200, "Groundnut": 6300,
+    "Maize": 2150, "Brinjal": 1750, "Mango": 4800,
+}
+STATE_FACTOR = {"Kerala": 1.06, "Tamil Nadu": 0.98, "Karnataka": 1.0}
+
+
+async def live_price(crop: str, state: str):
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    key = f"{crop}|{state}|{day}"
+    cached = await db.price_board.find_one({"key": key}, {"_id": 0})
+    if cached:
+        return cached
+    import hashlib
+    base = BASE_PRICES.get(crop, 2200)
+    h = int(hashlib.sha256(key.encode()).hexdigest()[:8], 16)
+    swing = ((h % 1601) - 800) / 10000  # deterministic ±8%
+    price = round(base * STATE_FACTOR.get(state, 1.0) * (1 + swing))
+    doc = {"key": key, "crop": crop, "state": state, "price": price,
+           "unit": "₹ per quintal", "date": day,
+           "updated_at": datetime.now(timezone.utc).isoformat()}
+    await db.price_board.update_one({"key": key}, {"$setOnInsert": doc}, upsert=True)
+    return await db.price_board.find_one({"key": key}, {"_id": 0})
+
+
+@api_router.get("/prices/live")
+async def prices_live(state: Optional[str] = None):
+    states = [state] if state else list(STATE_FACTOR)
+    rows = []
+    for st in states:
+        for crop in BASE_PRICES:
+            rows.append(await live_price(crop, st))
+    rows.sort(key=lambda r: (r["state"], r["crop"]))
+    return {"count": len(rows), "records": rows}
+
+
+# ---------- Ratings & farm reputation ----------
+class RatingCreate(BaseModel):
+    offer_id: str
+    stars: int
+    comment: Optional[str] = ""
+
+
+@api_router.post("/ratings")
+async def rate_farmer(payload: RatingCreate, user: User = Depends(get_current_user)):
+    if not 1 <= payload.stars <= 5:
+        raise HTTPException(status_code=400, detail="stars must be 1-5")
+    offer = await db.offers.find_one({"offer_id": payload.offer_id}, {"_id": 0})
+    if not offer:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    if offer["buyer_id"] != user.user_id:
+        raise HTTPException(status_code=403, detail="Only the buyer of this transaction can rate")
+    if offer["farmer_id"] == user.user_id:
+        raise HTTPException(status_code=400, detail="Farmers cannot rate themselves")
+    if offer["status"] != "accepted":
+        raise HTTPException(status_code=400, detail="Rate only after the transaction is completed")
+    if await db.ratings.find_one({"offer_id": payload.offer_id}):
+        raise HTTPException(status_code=400, detail="This transaction is already rated")
+    rating = {
+        "rating_id": f"rat_{uuid.uuid4().hex[:8]}", "offer_id": payload.offer_id,
+        "farmer_id": offer["farmer_id"], "buyer_id": user.user_id, "buyer_name": user.name,
+        "stars": payload.stars, "comment": (payload.comment or "").strip(),
+        "crop": offer["crop"], "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.ratings.insert_one(dict(rating))
+    await db.alerts.insert_one({
+        "alert_id": f"alr_{uuid.uuid4().hex[:8]}", "user_id": offer["farmer_id"], "type": "rating",
+        "title": f"{user.name} rated you {payload.stars}★",
+        "body": rating["comment"] or f"For {offer['crop']}.",
+        "created_at": rating["created_at"], "read": False,
+    })
+    return rating
+
+
+async def farmer_stats(farmer_id: str):
+    ratings = await db.ratings.find({"farmer_id": farmer_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    stars = [r["stars"] for r in ratings]
+    avg = round(sum(stars) / len(stars), 2) if stars else None
+    listings = await db.listings.count_documents({"farmer_id": farmer_id})
+    sold = await db.offers.count_documents({"farmer_id": farmer_id, "status": "accepted"})
+    offers = await db.offers.count_documents({"farmer_id": farmer_id})
+    answered = await db.offers.count_documents({"farmer_id": farmer_id, "status": {"$in": ["accepted", "rejected"]}})
+    # Reputation: ratings 50, completed sales 25, listing activity 15, responsiveness 10
+    rating_pts = ((avg - 1) / 4) * 50 if avg else 0
+    sales_pts = min(sold / 5, 1) * 25
+    listing_pts = min(listings / 6, 1) * 15
+    resp_pts = (answered / offers if offers else 0) * 10
+    score = round(rating_pts + sales_pts + listing_pts + resp_pts)
+    band = "Excellent" if score >= 80 else "Good" if score >= 60 else "Fair" if score >= 35 else "New seller"
+    return {
+        "farmer_id": farmer_id, "average_rating": avg, "rating_count": len(stars),
+        "listings": listings, "completed_sales": sold, "offers_received": offers,
+        "response_rate": round((answered / offers * 100) if offers else 0),
+        "reputation_score": score, "reputation_band": band,
+        "breakdown": {"ratings": round(rating_pts), "sales": round(sales_pts),
+                      "activity": round(listing_pts), "responsiveness": round(resp_pts)},
+        "recent_ratings": ratings[:5],
+    }
+
+
+@api_router.get("/farmers/{farmer_id}/profile")
+async def farmer_profile(farmer_id: str, user: User = Depends(get_current_user)):
+    doc = await db.users.find_one({"user_id": farmer_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Farmer not found")
+    stats = await farmer_stats(farmer_id)
+    return {"name": doc["name"], "district": doc.get("district"), "state": doc.get("state"), **stats}
+
+
+@api_router.get("/ratings/pending")
+async def pending_ratings(user: User = Depends(get_current_user)):
+    offers = await db.offers.find({"buyer_id": user.user_id, "status": "accepted"}, {"_id": 0}).to_list(100)
+    rated = {r["offer_id"] async for r in db.ratings.find({"buyer_id": user.user_id}, {"_id": 0, "offer_id": 1})}
+    return [o for o in offers if o["offer_id"] not in rated]
+
+
+# ---------- Crop waste marketplace ----------
+class WasteCreate(BaseModel):
+    produce: str
+    quantity_quintal: float = Field(gt=0)
+    price_per_quintal: float = Field(ge=0)
+    location: str
+    condition: str
+    intended_use: str
+    description: Optional[str] = ""
+    image: Optional[str] = None
+
+
+@api_router.post("/waste")
+async def create_waste(payload: WasteCreate, user: User = Depends(get_current_user)):
+    if user.role == "buyer":
+        raise HTTPException(status_code=403, detail="Only farmers can list waste produce")
+    item = {"waste_id": f"wst_{uuid.uuid4().hex[:10]}", "farmer_id": user.user_id,
+            "farmer_name": user.name, "status": "available",
+            "created_at": datetime.now(timezone.utc).isoformat(), **payload.model_dump()}
+    await db.waste.insert_one(dict(item))
+    return item
+
+
+@api_router.get("/waste")
+async def list_waste(intended_use: Optional[str] = None):
+    q = {"status": "available"}
+    if intended_use:
+        q["intended_use"] = intended_use
+    return await db.waste.find(q, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api_router.delete("/waste/{waste_id}")
+async def delete_waste(waste_id: str, user: User = Depends(get_current_user)):
+    res = await db.waste.delete_one({"waste_id": waste_id, "farmer_id": user.user_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    return {"ok": True}
+
+
+# ---------- Seed marketplace ----------
+class SeedCreate(BaseModel):
+    name: str
+    crop: str
+    variety: str
+    price: float
+    unit: Optional[str] = "per kg"
+    quantity_available: float
+    description: Optional[str] = ""
+    image: Optional[str] = None
+
+
+@api_router.post("/seeds")
+async def create_seed(payload: SeedCreate, user: User = Depends(get_current_user)):
+    item = {"seed_id": f"sed_{uuid.uuid4().hex[:10]}", "seller_id": user.user_id,
+            "seller_name": user.name, "seller_district": user.district, "seller_state": user.state,
+            "created_at": datetime.now(timezone.utc).isoformat(), **payload.model_dump()}
+    await db.seeds.insert_one(dict(item))
+    return item
+
+
+@api_router.get("/seeds")
+async def list_seeds(crop: Optional[str] = None):
+    q = {}
+    if crop:
+        q["crop"] = crop
+    return await db.seeds.find(q, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api_router.delete("/seeds/{seed_id}")
+async def delete_seed(seed_id: str, user: User = Depends(get_current_user)):
+    res = await db.seeds.delete_one({"seed_id": seed_id, "seller_id": user.user_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Seed listing not found")
+    return {"ok": True}
+
+
+# ---------- Buyer produce requests ----------
+class RequestCreate(BaseModel):
+    crop: str
+    quantity_quintal: float
+    budget_per_quintal: float
+    required_date: str
+    location: str
+    description: Optional[str] = ""
+
+
+@api_router.post("/requests")
+async def create_request(payload: RequestCreate, user: User = Depends(get_current_user)):
+    if user.role != "buyer":
+        raise HTTPException(status_code=403, detail="Only buyers can create produce requests")
+    req = {"request_id": f"req_{uuid.uuid4().hex[:10]}", "buyer_id": user.user_id,
+           "buyer_name": user.name, "buyer_district": user.district, "buyer_state": user.state,
+           "status": "open", "created_at": datetime.now(timezone.utc).isoformat(),
+           **payload.model_dump()}
+    await db.requests.insert_one(dict(req))
+    return req
+
+
+@api_router.get("/requests")
+async def list_requests(crop: Optional[str] = None, mine: bool = False,
+                        user: User = Depends(get_current_user)):
+    q = {}
+    if mine:
+        q["buyer_id"] = user.user_id
+    else:
+        q["status"] = {"$in": ["open", "accepted"]}
+    if crop:
+        q["crop"] = crop
+    return await db.requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api_router.patch("/requests/{request_id}")
+async def act_request(request_id: str, action: str, user: User = Depends(get_current_user)):
+    if action not in ("accept", "reject"):
+        raise HTTPException(status_code=400, detail="action must be accept or reject")
+    req = await db.requests.find_one({"request_id": request_id}, {"_id": 0})
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if user.role != "farmer":
+        raise HTTPException(status_code=403, detail="Only farmers can respond to requests")
+    status = "accepted" if action == "accept" else "rejected"
+    await db.requests.update_one({"request_id": request_id}, {"$set": {
+        "status": status, "responded_by": user.user_id, "responded_by_name": user.name,
+        "responded_at": datetime.now(timezone.utc).isoformat()}})
+    await db.alerts.insert_one({
+        "alert_id": f"alr_{uuid.uuid4().hex[:8]}", "user_id": req["buyer_id"], "type": "request",
+        "title": f"Request {status} · {req['crop']}",
+        "body": f"{user.name} {status} your request for {req['quantity_quintal']} quintal.",
+        "created_at": datetime.now(timezone.utc).isoformat(), "read": False,
+    })
+    return await db.requests.find_one({"request_id": request_id}, {"_id": 0})
+
+
+# ---------- Matching: nearby buyers / storage / find another buyer ----------
+def _user_point(u):
+    if u.farm_lat:
+        return (u.farm_lat, u.farm_lon)
+    return DISTRICT_COORDS.get(u.district or "")
+
+
+@api_router.get("/match/{listing_id}")
+async def match_listing(listing_id: str, user: User = Depends(get_current_user)):
+    listing = await db.listings.find_one({"listing_id": listing_id}, {"_id": 0})
+    if not listing:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    origin = _user_point(user) or DISTRICT_COORDS.get(listing.get("district", ""))
+
+    def km(lat, lon):
+        return _haversine(origin[0], origin[1], lat, lon) if origin and lat else None
+
+    reqs = await db.requests.find({"status": "open", "crop": listing["crop"]}, {"_id": 0}).to_list(200)
+    buyers = []
+    for r in reqs:
+        coords = DISTRICT_COORDS.get(r.get("buyer_district", ""))
+        buyers.append({
+            "type": "request", "request_id": r["request_id"], "buyer_id": r["buyer_id"],
+            "buyer_name": r["buyer_name"], "district": r.get("buyer_district"), "state": r.get("buyer_state"),
+            "crop": r["crop"], "wants_quintal": r["quantity_quintal"], "budget": r["budget_per_quintal"],
+            "required_date": r.get("required_date"),
+            "distance_km": km(*coords) if coords else None,
+            "covers_quantity": r["quantity_quintal"] >= listing["quantity_quintal"],
+        })
+    async for b in db.users.find({"role": "buyer"}, {"_id": 0}):
+        if b["user_id"] == user.user_id:
+            continue
+        coords = (b.get("farm_lat"), b.get("farm_lon")) if b.get("farm_lat") else DISTRICT_COORDS.get(b.get("district", ""))
+        if not coords:
+            continue
+        if any(x["buyer_id"] == b["user_id"] for x in buyers):
+            continue
+        buyers.append({
+            "type": "buyer", "buyer_id": b["user_id"], "buyer_name": b["name"],
+            "district": b.get("district"), "state": b.get("state"), "crop": listing["crop"],
+            "distance_km": km(coords[0], coords[1]),
+        })
+    buyers.sort(key=lambda x: (x["type"] != "request", x["distance_km"] if x["distance_km"] is not None else 10 ** 6))
+
+    booked = {}
+    async for b in db.bookings.find({"kind": "storage", "status": "BOOKED"}, {"_id": 0}):
+        booked[b["partner_id"]] = booked.get(b["partner_id"], 0) + b["quantity_quintal"]
+    shelf = PERISHABILITY.get(listing["crop"].lower(), 30)
+    storages = []
+    for s in STORAGES:
+        free = max(0, s["available_capacity_quintal"] - booked.get(s["id"], 0))
+        if free < listing["quantity_quintal"]:
+            continue
+        coords = DISTRICT_COORDS.get(s["district"])
+        needs_cold = shelf <= 30
+        storages.append({**s, "available_capacity_quintal": free,
+                         "distance_km": km(*coords) if coords else s["distance_km"],
+                         "suitable": (s["type"] == "Cold Storage") if needs_cold else True,
+                         "needs_cold_storage": needs_cold})
+    storages.sort(key=lambda s: (not s["suitable"], s["distance_km"] if s["distance_km"] is not None else 10 ** 6))
+
+    return {"listing": listing, "shelf_life_days": shelf, "buyers": buyers[:12], "storages": storages[:6]}
+
+
+# ---------- Actual profit ----------
+class ProfitCreate(BaseModel):
+    crop: str
+    season: Optional[str] = ""
+    revenue: float = 0
+    seeds: float = 0
+    fertilizer: float = 0
+    pesticide: float = 0
+    labour: float = 0
+    electricity: float = 0
+    irrigation: float = 0
+    transport: float = 0
+    commission: float = 0
+    storage: float = 0
+
+
+COST_FIELDS = ["seeds", "fertilizer", "pesticide", "labour", "electricity",
+               "irrigation", "transport", "commission", "storage"]
+
+
+@api_router.post("/profit")
+async def save_profit(payload: ProfitCreate, user: User = Depends(get_current_user)):
+    data = payload.model_dump()
+    total_costs = sum(data[f] for f in COST_FIELDS)
+    record = {"profit_id": f"prf_{uuid.uuid4().hex[:8]}", "user_id": user.user_id,
+              "total_costs": round(total_costs, 2),
+              "actual_profit": round(data["revenue"] - total_costs, 2),
+              "created_at": datetime.now(timezone.utc).isoformat(), **data}
+    await db.profits.insert_one(dict(record))
+    return record
+
+
+@api_router.get("/profit")
+async def my_profits(user: User = Depends(get_current_user)):
+    return await db.profits.find({"user_id": user.user_id}, {"_id": 0}).sort("created_at", -1).to_list(100)
+
+
+@api_router.delete("/profit/{profit_id}")
+async def delete_profit(profit_id: str, user: User = Depends(get_current_user)):
+    res = await db.profits.delete_one({"profit_id": profit_id, "user_id": user.user_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return {"ok": True}
 
 
 @api_router.get("/")

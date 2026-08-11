@@ -1,66 +1,47 @@
-# AgriLink – Smart Post-Harvest & Market Connect Platform
+# AgriLink — PRD
 
-## Original problem statement
-Mobile/web platform connecting farmers, buyers, transporters and storage facilities in real time.
-Core: live market prices, direct buyer connection, transport matching, storage discovery, price & buyer alerts,
-AI sell/store/transport recommendation, nearby demand mapping, expected income calculator.
-Workflow: farmer enters crop + quantity + harvest date → system checks prices, buyers, storage, transport →
-AI recommends → farmer sells/stores/transports.
+## Problem statement
+Platform for Indian post-harvest farmers, buyers, transporters and storage providers (Kerala, Tamil Nadu, Karnataka).
+Stack: React + FastAPI + MongoDB. Languages: Malayalam, Tamil, Hindi, English.
 
-## User choices
-- Auth: Emergent-managed Google login (roles: farmer, buyer)
-- AI: real LLM (OpenAI gpt-5.5 via EMERGENT_LLM_KEY)
-- Market prices: real external API (data.gov.in Agmarknet daily mandi prices)
-- Region: South India — Kerala, Tamil Nadu, Karnataka (₹, quintal, local crops/mandis)
-- Languages: English, Hindi, Tamil, Malayalam
-- Design: agent-decided (Organic & Earthy — Manrope/Figtree, forest green + terracotta + sand)
+## Core (pre-existing, preserved)
+Farmer/buyer roles, onboarding, crop listings, buyer marketplace, transport & storage discovery,
+market dashboard (data.gov.in / AGMARKNET with fallback), AI sell/store/transport recommendation
+(OpenAI GPT-5.5 via Emergent LLM key, rule-based fallback), price watches/alerts, demand map
+(Google Maps → OSM fallback since Google billing disabled), expected income calculator,
+location editor + farm pin drop, district-first prices.
 
-## Architecture
-- Backend: FastAPI single module `/app/backend/server.py`, MongoDB (users, user_sessions, listings, offers, alerts),
-  seeded logistics data in `/app/backend/seed_data.py`.
-- Frontend: React + React Router + Tailwind/shadcn. Pages: Landing, Onboarding, Dashboard, Market, Marketplace, Logistics.
-- Auth: Emergent OAuth → `/api/auth/session` → httpOnly `session_token` cookie (7 days); `/api/auth/me`, `/api/auth/role`, `/api/auth/logout`.
+## Latest scope — 16 items (June 2026) — IMPLEMENTED & TESTED
+1. Persistent buyer–seller messaging with image upload/preview/display
+2. Guest Login (no other auth provider added)
+3. Stable live crop prices per crop + state (shared within state)
+4. Transport bookings persistent with BOOKED / CANCELLED (no deletion)
+5. Storage bookings same behaviour + capacity reflection
+6. Dummy/test farmers and Tijo Tom buyer offer removed (DB audited, no replacements)
+7. Farm Reputation Score from activity/transactions/ratings
+8. Buyer 1–5 star ratings only after completed transactions; no duplicates (400), no self-rating (403)
+9. Crop Waste Marketplace (farmer lists, buyer browses/contacts)
+10. Persisted Actual Profit: Revenue − Seeds − Fertilizer − Pesticide − Labour − Electricity − Irrigation − Transport − Commission − Storage
+11. Seed Marketplace
+12. Plant Growth & Care Guide with external resource links
+13. Persistent Buyer Produce Requests with farmer accept/reject
+14. Find Another Buyer matching
+15. Nearby Storage Matching (distance, capacity, cold-storage need, availability)
+16. Nearby Buyer Matching (location, crop, quantity, requirements)
 
-## Implemented (2026-06)
-- Google login + role/location onboarding
-- Multi-language UI: English, Hindi (हिंदी), Tamil (தமிழ்), Malayalam (മലയാളം) with persisted language switcher
-- Coverage limited to Kerala, Tamil Nadu and Karnataka: transporters, cold storage, demand cities, crops and
-  the mandi state filter all use South Indian data. Kerala often has no AGMARKNET records for a given day,
-  so Kerala shows clearly-labelled demo prices while Tamil Nadu / Karnataka return live data.
-- Price rise alerts: farmer sets a target ₹/quintal watch; a background loop checks live AGMARKNET prices every 30 min
-  and raises an alert on target hit or a >5% rise
-- Booking confirmation: transport and cold-storage bookings with confirmation code, cost estimate, capacity checks
-  (storage free capacity decrements) and cancellation
-- Demand map: geo-plotted bubble map of city-level crop demand (bubble size = quantity wanted)
-- Market insights from AGMARKNET: inter-mandi price spread, within-mandi spread and a hoarding/arbitrage signal
-- Farmer dashboard: harvest form, crop listing CRUD, offers received with accept/reject, alerts feed, nearby demand
-- AI recommendation (SELL_NOW / STORE / TRANSPORT) with confidence, reasoning, best market, partner, net income;
-  deterministic rule-based fallback if the LLM fails
-- Live mandi prices page (data.gov.in) with crop/state filters, bar chart and ranked market cards; demo fallback if API is down
-- Buyer marketplace: browse open listings, send offers (validated against listing status/quantity)
-- Transport matching + storage discovery with cost estimates and free capacity
-- Expected income calculator (transport, storage, commission, perishability-based spoilage)
-- Mobile responsive; test sessions documented in /app/memory/test_credentials.md
+## Testing status
+- iteration_1.json: 13/15 backend; 2 defects found.
+- Fixed: `POST /api/offers` now 403 for non-buyers; `WasteCreate` positive-value validation; DialogDescription added to all dialogs.
+- iteration_2.json: backend 15/15, frontend dialog + guest E2E flows 100%. No open issues.
 
-- Location editor: farmer/buyer can change district + state any time from the dashboard (`/api/auth/location`);
-  demand map, mandi-price default state and the AI advisor all follow the saved state
-- Demand map uses Google Maps JS API (`REACT_APP_GOOGLE_MAPS_API_KEY`), markers sized by demanded quantity,
-  filtered to the user's state; shows a clear prompt when the key is absent
-- AI advisor is state-scoped: prices, markets, storage, transport and demand are restricted to the user's state
-  and the model may only quote market names from that state's live price list
-
-- Farm pin: farmer/buyer taps "Drop farm pin" and clicks the map; the pin is stored on the user
-  (`/api/auth/farm-pin`) and every demand/buyer/listing distance is recomputed by haversine from it
-- Buyer + listing pins on the map: open farmer listings (green) and registered buyers (blue) with popups
-  showing crop, quantity, asked price and distance (`/api/map/points`)
-- District-level prices: Mandi Prices has a district filter that puts your district's records first
-  and badges them "My district", with a note when your district reported nothing that day
+## Data audit (June 2026)
+Guest QA data purged. Legacy booking status `confirmed` migrated to `BOOKED`.
+Remaining: 2 real users (Joshua Robin farmer, Tijo Tom buyer account), 3 listings, 0 offers.
 
 ## Backlog
-- P0: eNAM inter-mandi trade data and Consumer Affairs (PMD) wholesale-vs-retail spread for a sharper hoarding signal
-- P1: multi-year price history / seasonality forecasting (store daily AGMARKNET snapshots), PM Gati Shakti route planning,
-  IMD rainfall & diesel price index inputs to the AI advisor
-- P2: SMS/WhatsApp delivery of alerts, farmer↔buyer chat, spoilage-risk ML model on transit data
-
-## Notes
-- Transporters, storage facilities and nearby-demand records are MOCKED seed data.
+- P1: atomic storage capacity reservation (current check-then-insert can overbook under concurrency)
+- P1: `get_current_user` prefers session cookie over explicit Bearer token
+- P2: split `backend/server.py` (~1275 lines) into routers/services
+- P2: React exhaustive-deps warnings in Dashboard, Logistics, Requests, WasteMarket
+- P2: replace native date inputs with shadcn date picker
+- P2: Google Maps tiles require billing enabled in user's Google Cloud project
