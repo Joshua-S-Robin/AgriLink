@@ -3,14 +3,15 @@ import { api } from "@/api";
 import { useAuth } from "@/AuthContext";
 import { useI18n } from "@/i18n";
 import { Shell } from "@/components/Shell";
-import { DemandMap } from "@/components/DemandMap";
+import { GoogleDemandMap } from "@/components/GoogleDemandMap";
+import { LocationEditor } from "@/components/LocationEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import {
-  Sparkles, Loader2, Trash2, Bell, MapPin, IndianRupee, TrendingUp, Warehouse, Truck, Package, BellPlus, Ticket,
+  Sparkles, Loader2, Trash2, Bell, IndianRupee, TrendingUp, Warehouse, Truck, Package, BellPlus, Ticket,
 } from "lucide-react";
 
 const CROPS = ["Banana", "Banana - Green", "Coconut", "Rice", "Tomato", "Onion", "Black pepper", "Arecanut(Betelnut/Supari)", "Ragi (Finger Millet)", "Rubber", "Tapioca", "Coffee"];
@@ -41,7 +42,7 @@ export default function Dashboard() {
 
   const load = async () => {
     const reqs = [
-      api.get("/alerts"), api.get("/demand"),
+      api.get("/alerts"), api.get("/demand", { params: { state: user?.state } }),
       isBuyer ? api.get("/offers/sent") : api.get("/offers/received"),
       api.get("/watches"), api.get("/bookings"),
     ];
@@ -55,7 +56,7 @@ export default function Dashboard() {
     if (!isBuyer && res[5]?.status === "fulfilled") setListings(res[5].value.data);
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [isBuyer]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [isBuyer, user?.state]);
 
   const createListing = async () => {
     try {
@@ -141,9 +142,7 @@ export default function Dashboard() {
       <h1 className="text-3xl md:text-4xl font-extrabold tracking-tighter text-primary" data-testid="dashboard-title">
         {isBuyer ? t("buyerDashboard") : t("farmerDashboard")}
       </h1>
-      <p className="mt-2 text-muted-foreground flex items-center gap-1">
-        <MapPin className="w-4 h-4" /> {user?.district}, {user?.state}
-      </p>
+      <LocationEditor />
 
       {!isBuyer && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-8">
@@ -209,7 +208,7 @@ export default function Dashboard() {
                   <Stat label={t("partner")} value={rec.recommended_partner || "—"} />
                 </div>
                 <p className="mt-4 text-sm text-muted-foreground">{t("risk")}: {rec.risk}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{t("prices")}: {rec.price_source}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{t("prices")}: {rec.price_source} · {rec.price_state || user?.state}</p>
               </div>
             )}
           </div>
@@ -292,8 +291,10 @@ export default function Dashboard() {
 
           <div className="bg-card border border-border rounded-xl p-6" data-testid="demand-map-card">
             <h2 className="text-xl font-bold tracking-tight">{t("demandMap")}</h2>
-            <p className="text-sm text-muted-foreground mt-1">{t("nearbyDemand")} · bubble size = quantity wanted</p>
-            <DemandMap records={demand} />
+            <p className="text-sm text-muted-foreground mt-1">{user?.state} · {t("nearbyDemand")} · marker size = quantity wanted</p>
+            <div className="mt-4">
+              <GoogleDemandMap records={demand} />
+            </div>
           </div>
 
           <div className="bg-card border border-border rounded-xl p-6" data-testid="bookings-card">

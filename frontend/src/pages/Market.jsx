@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
 import { useI18n } from "@/i18n";
+import { useAuth } from "@/AuthContext";
 import { Shell } from "@/components/Shell";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
@@ -17,9 +18,10 @@ const SIGNAL_TONE = {
 
 export default function Market() {
   const { t } = useI18n();
+  const { user } = useAuth();
   const [commodities, setCommodities] = useState([]);
   const [crop, setCrop] = useState("Banana");
-  const [state, setState] = useState("Kerala");
+  const [state, setState] = useState(STATES.includes(user?.state) ? user.state : "Kerala");
   const [rows, setRows] = useState([]);
   const [source, setSource] = useState("");
   const [insights, setInsights] = useState(null);

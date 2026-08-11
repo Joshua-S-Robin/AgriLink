@@ -42,6 +42,13 @@ AI recommends → farmer sells/stores/transports.
 - Expected income calculator (transport, storage, commission, perishability-based spoilage)
 - Mobile responsive; test sessions documented in /app/memory/test_credentials.md
 
+- Location editor: farmer/buyer can change district + state any time from the dashboard (`/api/auth/location`);
+  demand map, mandi-price default state and the AI advisor all follow the saved state
+- Demand map uses Google Maps JS API (`REACT_APP_GOOGLE_MAPS_API_KEY`), markers sized by demanded quantity,
+  filtered to the user's state; shows a clear prompt when the key is absent
+- AI advisor is state-scoped: prices, markets, storage, transport and demand are restricted to the user's state
+  and the model may only quote market names from that state's live price list
+
 ## Backlog
 - P0: eNAM inter-mandi trade data and Consumer Affairs (PMD) wholesale-vs-retail spread for a sharper hoarding signal
 - P1: multi-year price history / seasonality forecasting (store daily AGMARKNET snapshots), PM Gati Shakti route planning,

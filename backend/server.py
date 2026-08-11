@@ -48,6 +48,11 @@ class RoleUpdate(BaseModel):
     state: Optional[str] = "Kerala"
 
 
+class LocationUpdate(BaseModel):
+    district: str
+    state: str
+
+
 class ListingCreate(BaseModel):
     crop: str
     quantity_quintal: float
@@ -180,6 +185,14 @@ async def set_role(payload: RoleUpdate, user: User = Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="role must be farmer or buyer")
     await db.users.update_one({"user_id": user.user_id}, {"$set": {
         "role": payload.role, "district": payload.district, "state": payload.state}})
+    doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0})
+    return User(**doc)
+
+
+@api_router.post("/auth/location", response_model=User)
+async def set_location(payload: LocationUpdate, user: User = Depends(get_current_user)):
+    await db.users.update_one({"user_id": user.user_id},
+                              {"$set": {"district": payload.district, "state": payload.state}})
     doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0})
     return User(**doc)
 
@@ -556,8 +569,10 @@ async def market_insights(commodity: str, state: Optional[str] = None):
 
 
 @api_router.get("/demand")
-async def demand(crop: Optional[str] = None):
-    rows = [d for d in DEMAND if not crop or d["crop"].lower() == crop.lower()]
+async def demand(crop: Optional[str] = None, state: Optional[str] = None):
+    rows = [d for d in DEMAND
+            if (not crop or d["crop"].lower() == crop.lower())
+            and (not state or d["state"].lower() == state.lower())]
     return {"count": len(rows), "records": rows}
 
 
@@ -595,19 +610,25 @@ async def recommend(payload: RecommendRequest, user: User = Depends(get_current_
     best = top[0] if top else None
     avg = sum(modal_values) / len(modal_values)
     shelf = PERISHABILITY.get(payload.crop.lower(), 30)
-    stores = [s for s in STORAGES if s["available_capacity_quintal"] >= payload.quantity_quintal][:3]
-    trans = (await transport(payload.quantity_quintal, None, 100))["records"][:3]
-    dem = [d for d in DEMAND if d["crop"].lower() == payload.crop.lower()][:3]
+    stores = [s for s in STORAGES if s["available_capacity_quintal"] >= payload.quantity_quintal]
+    stores = ([s for s in stores if s["state"] == payload.state] or stores)[:3]
+    trans = (await transport(payload.quantity_quintal, None, 100))["records"]
+    trans = ([t for t in trans if t["state"] == payload.state] or trans)[:3]
+    dem = [d for d in DEMAND if d["crop"].lower() == payload.crop.lower()]
+    dem = ([d for d in dem if d["state"] == payload.state] or dem)[:3]
 
     context = {
         "crop": payload.crop, "quantity_quintal": payload.quantity_quintal,
         "harvest_date": payload.harvest_date, "location": f"{payload.district}, {payload.state}",
+        "state": payload.state, "district": payload.district,
+        "price_state": payload.state,
+        "price_data_available_for_state": not is_demo,
         "shelf_life_days": shelf,
-        "markets": [{"market": p["market"], "district": p["district"], "modal_price": p["modal_price"],
-                      "min": p["min_price"], "max": p["max_price"]} for p in top],
+        "markets": [{"market": p["market"], "district": p["district"], "state": p["state"],
+                      "modal_price": p["modal_price"], "min": p["min_price"], "max": p["max_price"]} for p in top],
         "avg_modal_price": round(avg),
-        "storage_options": [{"name": s["name"], "type": s["type"], "rate_per_quintal_per_day": s["rate_per_quintal_per_day"], "distance_km": s["distance_km"]} for s in stores],
-        "transport_options": [{"name": t["name"], "vehicle": t["vehicle"], "rate_per_km": t["rate_per_km"], "estimated_cost_100km": t["estimated_cost"]} for t in trans],
+        "storage_options": [{"name": s["name"], "type": s["type"], "district": s["district"], "state": s["state"], "rate_per_quintal_per_day": s["rate_per_quintal_per_day"], "distance_km": s["distance_km"]} for s in stores],
+        "transport_options": [{"name": t["name"], "vehicle": t["vehicle"], "state": t["state"], "rate_per_km": t["rate_per_km"], "estimated_cost_100km": t["estimated_cost"]} for t in trans],
         "nearby_demand": dem,
     }
 
@@ -621,8 +642,12 @@ async def recommend(payload: RecommendRequest, user: User = Depends(get_current_
             api_key=EMERGENT_LLM_KEY,
             session_id=f"rec_{user.user_id}_{uuid.uuid4().hex[:6]}",
             system_message=(
-                "You are AgriLink's post-harvest advisor for Indian farmers. Given mandi prices, "
+                "You are AgriLink's post-harvest advisor for farmers in South India. Given mandi prices, "
                 "perishability, storage and transport data, decide the best action. "
+                f"The farmer is in {payload.district}, {payload.state}. Only quote prices and recommend mandis "
+                f"inside {payload.state} — every price you mention must come from the 'markets' list provided, "
+                "and recommended_market must be one of those market names. "
+                "If price_data_available_for_state is false, say prices are indicative in the risk field. "
                 "Reply with ONLY valid JSON, no markdown, with keys: "
                 "decision (one of SELL_NOW, STORE, TRANSPORT), confidence (0-100 integer), "
                 "headline (<=12 words), reasoning (array of 3 short strings), "
@@ -638,10 +663,12 @@ async def recommend(payload: RecommendRequest, user: User = Depends(get_current_
         start, end = raw.find("{"), raw.rfind("}")
         parsed = json.loads(raw[start:end + 1])
         return {**fallback, **parsed, "ai": True, "context": context,
+                "price_state": payload.state,
                 "price_source": "demo" if is_demo else "data.gov.in"}
     except Exception as e:
         logger.warning(f"AI recommend failed, using rules: {e}")
         return {**fallback, "ai": False, "context": context,
+                "price_state": payload.state,
                 "price_source": "demo" if is_demo else "data.gov.in"}
 
 
