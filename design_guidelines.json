@@ -1,0 +1,133 @@
+{
+  "theme": "light",
+  "general_ui_ux_design_guidelines": "Design for trust and clarity. Avoid the generic 'SaaS' aesthetic. Use generous spacing (p-4 to p-8), precise alignment (optical > geometric), and distinct visual hierarchy. Never rely purely on color to convey meaning—use icons and text labels. Optimize for field visibility with high-contrast elements.",
+  "typography": {
+    "headings": {
+      "font_family": "Manrope",
+      "weights": ["600", "800"],
+      "usage": "Use for all H1, H2, H3 and Widget/Card titles. Never use default Inter for headings.",
+      "tracking": "tracking-tight"
+    },
+    "body": {
+      "font_family": "Figtree",
+      "weights": ["400", "500"],
+      "usage": "Use for all paragraphs, labels, data values, and UI text.",
+      "tracking": "tracking-normal"
+    },
+    "hierarchy": {
+      "h1": "text-3xl md:text-4xl font-extrabold tracking-tighter text-primary",
+      "h2": "text-xl md:text-2xl font-bold tracking-tight text-foreground",
+      "h3": "text-lg font-semibold tracking-tight text-foreground",
+      "body": "text-base text-foreground/90",
+      "small": "text-sm text-foreground/70"
+    }
+  },
+  "colors": {
+    "archetype": "ORGANIC & EARTHY",
+    "palette": {
+      "background": "#F5F1E8",
+      "foreground": "#0A0A0A",
+      "card": "#FFFFFF",
+      "card_foreground": "#0A0A0A",
+      "primary": "#1B4332",
+      "primary_foreground": "#FFFFFF",
+      "secondary": "#E07A5F",
+      "secondary_foreground": "#FFFFFF",
+      "accent": "#86B049",
+      "accent_foreground": "#FFFFFF",
+      "muted": "#EAE6D7",
+      "muted_foreground": "#4A5D4E",
+      "border": "#DCD7C8",
+      "destructive": "#D90429"
+    },
+    "rules": [
+      "No full-screen gradients. Use solid colors or very subtle linear background blends.",
+      "Never use pure black or pure white except for primary/secondary text contrast.",
+      "Primary CTA buttons must be Deep Forest Green (#1B4332).",
+      "Secondary actions or alerts use Terracotta (#E07A5F)."
+    ]
+  },
+  "visual_enhancers": {
+    "surfaces": {
+      "dashboard_cards": "Solid background (bg-card), 1px solid border (border-border), no shadows by default.",
+      "ai_recommendation_card": "Highlight with a very subtle green gradient (bg-gradient-to-br from-[#86B049]/10 to-transparent) and a border of primary/20 to separate it from normal data.",
+      "header": "Solid background (bg-background) with a hard bottom border (border-b border-border/60). Never transparent.",
+      "inputs": "Flat, 1px border, background matches the parent or slightly darker sand (bg-muted/30)."
+    },
+    "borders_and_radius": {
+      "radius": "rounded-xl for cards, rounded-lg for buttons and inputs.",
+      "borders": "Expose the skeleton. Use 1px crisp borders to separate sections instead of soft shadows."
+    }
+  },
+  "components": {
+    "buttons": "Pill-shaped or rounded-lg. Must have hover states that darken the background and translate slightly upwards (-translate-y-[1px]).",
+    "forms": "Use Shadcn form components with raw HTML/Tailwind structuring. Always left-align labels.",
+    "charts": "Use Recharts (via Shadcn Chart components). Ensure color-blind-friendly palettes (Primary, Secondary, Accent).",
+    "toasts": "Use 'sonner' component for success/error alerts.",
+    "data_display": "Use card-based rows for mobile data tables, expanding for details."
+  },
+  "grids_and_layouts": {
+    "spacing_system": "Generous. Use p-4, p-6, p-8. Cards must have internal padding of at least p-4 or p-6.",
+    "bento_grid": {
+      "mobile": "Single vertical column (grid-cols-1) with gap-4.",
+      "tablet": "grid-cols-2 or grid-cols-4 with gap-6.",
+      "desktop": "grid-cols-12 with varied spans (e.g., AI Card col-span-12 or 8, smaller metrics col-span-4)."
+    },
+    "alignment": "Left-align paragraphs, inputs, and dense content. Ensure text doesn't hit container borders."
+  },
+  "motion_and_interactions": {
+    "hover_states": "All interactive elements MUST have explicit hover states (e.g., hover:bg-primary/90).",
+    "transitions": "Use specific properties. e.g., transition-colors duration-200, transition-transform duration-200. NO transition-all.",
+    "micro_interactions": "Active states scale down slightly (active:scale-95). Enter animations for lists using framer-motion or simple CSS fade-in."
+  },
+  "accessibility": {
+    "contrast": "Ensure text over images or buttons passes WCAG AA.",
+    "focus": "focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+    "data_testid": "MANDATORY. Every interactive element (buttons, links, form inputs) must have a kebab-case, role-based data-testid attribute (e.g., data-testid='farmer-login-button')."
+  },
+  "media_and_icons": {
+    "icons_library": "lucide-react",
+    "image_urls": {
+      "hero_farmer": {
+        "url": "https://images.pexels.com/photos/4723058/pexels-photo-4723058.jpeg",
+        "description": "Woman farmer walking in field. Use for onboarding/hero backgrounds with an overlay.",
+        "category": "onboarding_hero"
+      },
+      "mandi_market": {
+        "url": "https://images.pexels.com/photos/16747112/pexels-photo-16747112.jpeg",
+        "description": "Lively outdoor vegetable market. Use for Market Price dashboard headers or empty states.",
+        "category": "market_dashboard"
+      },
+      "wheat_crop": {
+        "url": "https://images.unsplash.com/photo-1529511582893-2d7e684dd128?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Nzd8MHwxfHNlYXJjaHwxfHx3aGVhdCUyMGNyb3AlMjBhZ3JpY3VsdHVyZXxlbnwwfHx8fDE3ODQzODY5OTF8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Wheat field. Use for crop listing placeholder or category thumbnails.",
+        "category": "crop_listing"
+      },
+      "farmer_paddy": {
+        "url": "https://images.pexels.com/photos/29039800/pexels-photo-29039800.jpeg",
+        "description": "Farmer tending rice fields. Use as a secondary image for buyer marketplace.",
+        "category": "buyer_marketplace"
+      }
+    },
+    "image_rules": "Max height 80vh on mobile. Ensure overlay on background images is subtle but text is highly legible (use drop shadows on text)."
+  },
+  "instructions_to_main_agent": [
+    "Before building, install fonts: '@fontsource/manrope' and '@fontsource/figtree' via yarn. Apply them in Tailwind config and src/index.css.",
+    "Use standard 'lucide-react' for icons.",
+    "DO NOT use raw HTML `<select>` or `<input type='date'>`. Use Shadcn equivalents.",
+    "Prioritize single-column layouts on mobile (<768px). Do not use traditional data tables on mobile; use card rows instead.",
+    "Implement explicit color overrides in index.css based on the palette provided.",
+    "Never center text blindly. Keep data/forms left-aligned.",
+    "Include 'data-testid' on all interactive elements.",
+    "For the AI recommendation card, give it a distinctive visual treatment (slight green tint background, leaf icon) so it stands out from regular data."
+  ],
+  "universal_guidelines_for_main_agent": [
+    "Don't make generic centered layouts, simplistic gradients, and uniform styling.",
+    "Create depth through layered design elements and 1px borders.",
+    "You MUST NOT apply universal transition like 'transition: all'.",
+    "You MUST NOT center align the app container in App.css.",
+    "Always use modern button styles with interaction animations.",
+    "NEVER use AI assistant Emoji characters (🤖🧠) for icons. Use proper Lucide icons.",
+    "Every interaction needs micro-animations. Static = dead."
+  ]
+}

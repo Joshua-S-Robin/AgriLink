@@ -1,0 +1,504 @@
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends
+from dotenv import load_dotenv
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+import os
+import json
+import logging
+import uuid
+import httpx
+from pathlib import Path
+from pydantic import BaseModel, Field
+from typing import List, Optional
+from datetime import datetime, timezone, timedelta
+
+from seed_data import TRANSPORTERS, STORAGES, DEMAND, PERISHABILITY, FALLBACK_PRICES
+
+ROOT_DIR = Path(__file__).parent
+load_dotenv(ROOT_DIR / '.env')
+
+mongo_url = os.environ['MONGO_URL']
+client = AsyncIOMotorClient(mongo_url)
+db = client[os.environ['DB_NAME']]
+
+app = FastAPI()
+api_router = APIRouter(prefix="/api")
+logger = logging.getLogger(__name__)
+
+EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY')
+DATA_GOV_API_KEY = os.environ.get('DATA_GOV_API_KEY')
+DATA_GOV_RESOURCE_ID = os.environ.get('DATA_GOV_RESOURCE_ID')
+
+
+# ---------- Models ----------
+class User(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    picture: Optional[str] = None
+    role: Optional[str] = None
+    district: Optional[str] = None
+    state: Optional[str] = None
+
+
+class RoleUpdate(BaseModel):
+    role: str
+    district: Optional[str] = "Nashik"
+    state: Optional[str] = "Maharashtra"
+
+
+class ListingCreate(BaseModel):
+    crop: str
+    quantity_quintal: float
+    harvest_date: str
+    expected_price: Optional[float] = None
+    district: Optional[str] = "Nashik"
+    state: Optional[str] = "Maharashtra"
+    notes: Optional[str] = ""
+
+
+class Listing(ListingCreate):
+    listing_id: str
+    farmer_id: str
+    farmer_name: str
+    status: str = "open"
+    created_at: str
+
+
+class OfferCreate(BaseModel):
+    listing_id: str
+    price_per_quintal: float
+    quantity_quintal: float
+    message: Optional[str] = ""
+
+
+class RecommendRequest(BaseModel):
+    crop: str
+    quantity_quintal: float
+    harvest_date: str
+    district: Optional[str] = "Nashik"
+    state: Optional[str] = "Maharashtra"
+
+
+class CalcRequest(BaseModel):
+    crop: str
+    quantity_quintal: float
+    price_per_quintal: float
+    distance_km: float = 0
+    storage_days: int = 0
+    storage_rate: float = 0
+    transport_rate_per_km: float = 0
+    commission_pct: float = 2.0
+
+
+# ---------- Auth ----------
+async def get_current_user(request: Request) -> User:
+    token = request.cookies.get("session_token")
+    if not token:
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    session = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
+    if not session:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    expires_at = session["expires_at"]
+    if isinstance(expires_at, str):
+        expires_at = datetime.fromisoformat(expires_at)
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status_code=401, detail="Session expired")
+    user_doc = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
+    if not user_doc:
+        raise HTTPException(status_code=401, detail="User not found")
+    return User(**user_doc)
+
+
+@api_router.post("/auth/session")
+async def create_session(request: Request, response: Response):
+    session_id = request.headers.get("X-Session-ID")
+    if not session_id:
+        raise HTTPException(status_code=400, detail="Missing X-Session-ID")
+    async with httpx.AsyncClient(timeout=20) as hc:
+        r = await hc.get(
+            "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+            headers={"X-Session-ID": session_id},
+        )
+    if r.status_code != 200:
+        raise HTTPException(status_code=401, detail="Invalid session id")
+    data = r.json()
+    existing = await db.users.find_one({"email": data["email"]}, {"_id": 0})
+    if existing:
+        user_id = existing["user_id"]
+        await db.users.update_one({"user_id": user_id}, {"$set": {"name": data["name"], "picture": data.get("picture")}})
+    else:
+        user_id = f"user_{uuid.uuid4().hex[:12]}"
+        await db.users.insert_one({
+            "user_id": user_id, "email": data["email"], "name": data["name"],
+            "picture": data.get("picture"), "role": None,
+            "district": "Nashik", "state": "Maharashtra",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+    await db.user_sessions.insert_one({
+        "user_id": user_id,
+        "session_token": data["session_token"],
+        "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    response.set_cookie("session_token", data["session_token"], httponly=True,
+                        secure=True, samesite="none", path="/", max_age=7 * 24 * 3600)
+    user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    return User(**user_doc)
+
+
+@api_router.get("/auth/me", response_model=User)
+async def auth_me(user: User = Depends(get_current_user)):
+    return user
+
+
+@api_router.post("/auth/role", response_model=User)
+async def set_role(payload: RoleUpdate, user: User = Depends(get_current_user)):
+    if payload.role not in ("farmer", "buyer"):
+        raise HTTPException(status_code=400, detail="role must be farmer or buyer")
+    await db.users.update_one({"user_id": user.user_id}, {"$set": {
+        "role": payload.role, "district": payload.district, "state": payload.state}})
+    doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0})
+    return User(**doc)
+
+
+@api_router.post("/auth/logout")
+async def logout(request: Request, response: Response):
+    token = request.cookies.get("session_token")
+    if token:
+        await db.user_sessions.delete_many({"session_token": token})
+    response.delete_cookie("session_token", path="/", samesite="none", secure=True)
+    return {"ok": True}
+
+
+# ---------- Market prices (data.gov.in) ----------
+async def fetch_prices(commodity: Optional[str], state: Optional[str], limit: int = 40):
+    params = {"api-key": DATA_GOV_API_KEY, "format": "json", "limit": str(limit)}
+    if commodity:
+        params["filters[commodity]"] = commodity
+    if state:
+        params["filters[state]"] = state
+    url = f"https://api.data.gov.in/resource/{DATA_GOV_RESOURCE_ID}"
+    try:
+        async with httpx.AsyncClient(timeout=45, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"}) as hc:
+            r = await hc.get(url, params=params)
+        recs = r.json().get("records", []) if r.status_code == 200 else []
+    except Exception as e:
+        logger.warning(f"data.gov.in failed: {e}")
+        recs = []
+    out = []
+    for rec in recs:
+        try:
+            out.append({
+                "market": rec.get("market", ""),
+                "district": rec.get("district", ""),
+                "state": rec.get("state", ""),
+                "commodity": rec.get("commodity", ""),
+                "variety": rec.get("variety", ""),
+                "min_price": float(rec.get("min_price") or 0),
+                "max_price": float(rec.get("max_price") or 0),
+                "modal_price": float(rec.get("modal_price") or 0),
+                "arrival_date": rec.get("arrival_date", ""),
+            })
+        except (TypeError, ValueError):
+            continue
+    out = [o for o in out if o["modal_price"] > 0]
+    if not out:
+        fb = [dict(f) for f in FALLBACK_PRICES]
+        if commodity:
+            for f in fb:
+                f["commodity"] = commodity
+        return fb, True
+    return out, False
+
+
+@api_router.get("/market/prices")
+async def market_prices(commodity: Optional[str] = None, state: Optional[str] = None, limit: int = 40):
+    rows, is_demo = await fetch_prices(commodity, state, limit)
+    rows.sort(key=lambda r: r["modal_price"], reverse=True)
+    return {"source": "demo-fallback" if is_demo else "data.gov.in (Agmarknet)", "count": len(rows), "records": rows}
+
+
+@api_router.get("/market/commodities")
+async def commodities():
+    return {"commodities": ["Onion", "Tomato", "Potato", "Wheat", "Soyabean", "Banana",
+                            "Rice", "Maize", "Cotton", "Grapes", "Cabbage", "Chilli", "Apple", "Brinjal"]}
+
+
+# ---------- Listings & Offers ----------
+@api_router.post("/listings", response_model=Listing)
+async def create_listing(payload: ListingCreate, user: User = Depends(get_current_user)):
+    if user.role == "buyer":
+        raise HTTPException(status_code=403, detail="Only farmers can list produce")
+    if payload.quantity_quintal <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be greater than 0")
+    listing = Listing(
+        listing_id=f"lst_{uuid.uuid4().hex[:10]}",
+        farmer_id=user.user_id, farmer_name=user.name,
+        created_at=datetime.now(timezone.utc).isoformat(), **payload.model_dump())
+    await db.listings.insert_one(listing.model_dump())
+    return listing
+
+
+@api_router.get("/listings", response_model=List[Listing])
+async def all_listings(crop: Optional[str] = None):
+    q = {"status": "open"}
+    if crop:
+        q["crop"] = crop
+    docs = await db.listings.find(q, {"_id": 0}).sort("created_at", -1).to_list(200)
+    return docs
+
+
+@api_router.get("/listings/mine", response_model=List[Listing])
+async def my_listings(user: User = Depends(get_current_user)):
+    docs = await db.listings.find({"farmer_id": user.user_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    return docs
+
+
+@api_router.delete("/listings/{listing_id}")
+async def delete_listing(listing_id: str, user: User = Depends(get_current_user)):
+    res = await db.listings.delete_one({"listing_id": listing_id, "farmer_id": user.user_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    await db.offers.delete_many({"listing_id": listing_id})
+    return {"ok": True}
+
+
+@api_router.post("/offers")
+async def create_offer(payload: OfferCreate, user: User = Depends(get_current_user)):
+    listing = await db.listings.find_one({"listing_id": payload.listing_id}, {"_id": 0})
+    if not listing:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    if listing["status"] != "open":
+        raise HTTPException(status_code=400, detail="Listing is no longer open")
+    if listing["farmer_id"] == user.user_id:
+        raise HTTPException(status_code=400, detail="You cannot bid on your own listing")
+    if payload.price_per_quintal <= 0 or payload.quantity_quintal <= 0:
+        raise HTTPException(status_code=400, detail="Price and quantity must be greater than 0")
+    if payload.quantity_quintal > listing["quantity_quintal"]:
+        raise HTTPException(status_code=400, detail="Quantity exceeds the listed quantity")
+    offer = {
+        "offer_id": f"off_{uuid.uuid4().hex[:10]}",
+        "listing_id": payload.listing_id,
+        "crop": listing["crop"],
+        "farmer_id": listing["farmer_id"],
+        "buyer_id": user.user_id,
+        "buyer_name": user.name,
+        "price_per_quintal": payload.price_per_quintal,
+        "quantity_quintal": payload.quantity_quintal,
+        "message": payload.message,
+        "status": "pending",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.offers.insert_one(dict(offer))
+    await db.alerts.insert_one({
+        "alert_id": f"alr_{uuid.uuid4().hex[:8]}", "user_id": listing["farmer_id"],
+        "type": "buyer", "title": f"New buyer offer on {listing['crop']}",
+        "body": f"{user.name} offered ₹{payload.price_per_quintal:.0f}/quintal for {payload.quantity_quintal} quintal.",
+        "created_at": datetime.now(timezone.utc).isoformat(), "read": False,
+    })
+    return offer
+
+
+@api_router.get("/offers/received")
+async def offers_received(user: User = Depends(get_current_user)):
+    return await db.offers.find({"farmer_id": user.user_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api_router.get("/offers/sent")
+async def offers_sent(user: User = Depends(get_current_user)):
+    return await db.offers.find({"buyer_id": user.user_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api_router.patch("/offers/{offer_id}")
+async def update_offer(offer_id: str, action: str, user: User = Depends(get_current_user)):
+    if action not in ("accept", "reject"):
+        raise HTTPException(status_code=400, detail="action must be accept or reject")
+    offer = await db.offers.find_one({"offer_id": offer_id, "farmer_id": user.user_id}, {"_id": 0})
+    if not offer:
+        raise HTTPException(status_code=404, detail="Offer not found")
+    status = "accepted" if action == "accept" else "rejected"
+    await db.offers.update_one({"offer_id": offer_id}, {"$set": {"status": status}})
+    if status == "accepted":
+        await db.listings.update_one({"listing_id": offer["listing_id"]}, {"$set": {"status": "sold"}})
+        await db.offers.update_many(
+            {"listing_id": offer["listing_id"], "offer_id": {"$ne": offer_id}, "status": "pending"},
+            {"$set": {"status": "rejected"}})
+    return {"ok": True, "status": status}
+
+
+# ---------- Transport / Storage / Demand ----------
+@api_router.get("/transport")
+async def transport(quantity_quintal: float = 10, refrigerated: Optional[bool] = None, distance_km: float = 100):
+    rows = []
+    for t in TRANSPORTERS:
+        if t["capacity_quintal"] < quantity_quintal:
+            continue
+        if refrigerated is True and not t["refrigerated"]:
+            continue
+        trips = max(1, -(-quantity_quintal // t["capacity_quintal"]))
+        rows.append({**t, "estimated_cost": round(t["rate_per_km"] * distance_km * trips), "trips": int(trips)})
+    rows.sort(key=lambda r: r["estimated_cost"])
+    return {"count": len(rows), "records": rows}
+
+
+@api_router.get("/storage")
+async def storage(quantity_quintal: float = 10, district: Optional[str] = None):
+    rows = [s for s in STORAGES if s["available_capacity_quintal"] >= quantity_quintal]
+    if district:
+        rows.sort(key=lambda s: (s["district"].lower() != district.lower(), s["distance_km"]))
+    else:
+        rows.sort(key=lambda s: s["distance_km"])
+    return {"count": len(rows), "records": rows}
+
+
+@api_router.get("/demand")
+async def demand(crop: Optional[str] = None):
+    rows = [d for d in DEMAND if not crop or d["crop"].lower() == crop.lower()]
+    return {"count": len(rows), "records": rows}
+
+
+@api_router.get("/alerts")
+async def alerts(user: User = Depends(get_current_user)):
+    return await db.alerts.find({"user_id": user.user_id}, {"_id": 0}).sort("created_at", -1).to_list(100)
+
+
+# ---------- Income calculator ----------
+@api_router.post("/calculator")
+async def calculator(p: CalcRequest):
+    gross = p.quantity_quintal * p.price_per_quintal
+    transport_cost = p.distance_km * p.transport_rate_per_km
+    storage_cost = p.storage_days * p.storage_rate * p.quantity_quintal
+    commission = gross * (p.commission_pct / 100)
+    shelf = PERISHABILITY.get(p.crop.lower(), 30)
+    spoilage_pct = min(35.0, max(0.0, (p.storage_days / shelf) * 12)) if p.storage_days else 0.0
+    spoilage_loss = gross * (spoilage_pct / 100)
+    net = gross - transport_cost - storage_cost - commission - spoilage_loss
+    return {
+        "gross_income": round(gross), "transport_cost": round(transport_cost),
+        "storage_cost": round(storage_cost), "mandi_commission": round(commission),
+        "spoilage_pct": round(spoilage_pct, 1), "spoilage_loss": round(spoilage_loss),
+        "net_income": round(net), "net_per_quintal": round(net / p.quantity_quintal) if p.quantity_quintal else 0,
+    }
+
+
+# ---------- AI recommendation ----------
+@api_router.post("/recommend")
+async def recommend(payload: RecommendRequest, user: User = Depends(get_current_user)):
+    prices, is_demo = await fetch_prices(payload.crop, payload.state, 30)
+    prices.sort(key=lambda r: r["modal_price"], reverse=True)
+    top = prices[:6]
+    modal_values = [p["modal_price"] for p in top] or [0]
+    best = top[0] if top else None
+    avg = sum(modal_values) / len(modal_values)
+    shelf = PERISHABILITY.get(payload.crop.lower(), 30)
+    stores = [s for s in STORAGES if s["available_capacity_quintal"] >= payload.quantity_quintal][:3]
+    trans = (await transport(payload.quantity_quintal, None, 100))["records"][:3]
+    dem = [d for d in DEMAND if d["crop"].lower() == payload.crop.lower()][:3]
+
+    context = {
+        "crop": payload.crop, "quantity_quintal": payload.quantity_quintal,
+        "harvest_date": payload.harvest_date, "location": f"{payload.district}, {payload.state}",
+        "shelf_life_days": shelf,
+        "markets": [{"market": p["market"], "district": p["district"], "modal_price": p["modal_price"],
+                      "min": p["min_price"], "max": p["max_price"]} for p in top],
+        "avg_modal_price": round(avg),
+        "storage_options": [{"name": s["name"], "type": s["type"], "rate_per_quintal_per_day": s["rate_per_quintal_per_day"], "distance_km": s["distance_km"]} for s in stores],
+        "transport_options": [{"name": t["name"], "vehicle": t["vehicle"], "rate_per_km": t["rate_per_km"], "estimated_cost_100km": t["estimated_cost"]} for t in trans],
+        "nearby_demand": dem,
+    }
+
+    fallback = _rule_based(context)
+    if not EMERGENT_LLM_KEY:
+        return {**fallback, "ai": False, "context": context, "price_source": "demo" if is_demo else "data.gov.in"}
+
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage, TextDelta
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"rec_{user.user_id}_{uuid.uuid4().hex[:6]}",
+            system_message=(
+                "You are AgriLink's post-harvest advisor for Indian farmers. Given mandi prices, "
+                "perishability, storage and transport data, decide the best action. "
+                "Reply with ONLY valid JSON, no markdown, with keys: "
+                "decision (one of SELL_NOW, STORE, TRANSPORT), confidence (0-100 integer), "
+                "headline (<=12 words), reasoning (array of 3 short strings), "
+                "expected_price_per_quintal (number), estimated_net_income (number), "
+                "recommended_market (string), recommended_partner (string), risk (short string)."
+            ),
+        ).with_model("openai", "gpt-5.5")
+        msg = UserMessage(text=json.dumps(context))
+        raw = ""
+        async for ev in chat.stream_message(msg):
+            if isinstance(ev, TextDelta):
+                raw += ev.content
+        start, end = raw.find("{"), raw.rfind("}")
+        parsed = json.loads(raw[start:end + 1])
+        return {**fallback, **parsed, "ai": True, "context": context,
+                "price_source": "demo" if is_demo else "data.gov.in"}
+    except Exception as e:
+        logger.warning(f"AI recommend failed, using rules: {e}")
+        return {**fallback, "ai": False, "context": context,
+                "price_source": "demo" if is_demo else "data.gov.in"}
+
+
+def _rule_based(ctx):
+    shelf = ctx["shelf_life_days"]
+    markets = ctx["markets"]
+    best = markets[0] if markets else {"market": "N/A", "modal_price": 0, "district": ""}
+    avg = ctx["avg_modal_price"] or 1
+    spread = (best["modal_price"] - avg) / avg * 100 if avg else 0
+    qty = ctx["quantity_quintal"]
+    if shelf <= 7:
+        decision, why = "SELL_NOW", f"{ctx['crop']} spoils in ~{shelf} days — storage is risky."
+    elif spread > 8:
+        decision, why = "TRANSPORT", f"{best['market']} pays {spread:.0f}% above average — worth moving stock."
+    else:
+        decision, why = "STORE", "Prices are flat and the crop holds well; wait for an upswing."
+    price = best["modal_price"]
+    cost = ctx["transport_options"][0]["estimated_cost_100km"] if decision == "TRANSPORT" and ctx["transport_options"] else 0
+    store_cost = (ctx["storage_options"][0]["rate_per_quintal_per_day"] * qty * 7) if decision == "STORE" and ctx["storage_options"] else 0
+    net = qty * price - cost - store_cost
+    return {
+        "decision": decision,
+        "confidence": 72,
+        "headline": why,
+        "reasoning": [why,
+                      f"Best mandi: {best['market']} at ₹{price:.0f}/quintal vs avg ₹{avg:.0f}.",
+                      f"Shelf life ~{shelf} days for {qty} quintal."],
+        "expected_price_per_quintal": price,
+        "estimated_net_income": round(net),
+        "recommended_market": best["market"],
+        "recommended_partner": (ctx["transport_options"][0]["name"] if decision == "TRANSPORT" and ctx["transport_options"]
+                                 else (ctx["storage_options"][0]["name"] if ctx["storage_options"] else "Local mandi")),
+        "risk": "Prices can swing daily; recheck before dispatch.",
+    }
+
+
+@api_router.get("/")
+async def root():
+    return {"message": "AgriLink API"}
+
+
+app.include_router(api_router)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+
+
+@app.on_event("shutdown")
+async def shutdown_db_client():
+    client.close()

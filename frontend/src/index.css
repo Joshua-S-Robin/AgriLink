@@ -1,0 +1,74 @@
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Figtree:wght@400;500;600&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    :root {
+        --background: 44 35% 93%;
+        --foreground: 0 0% 4%;
+        --card: 0 0% 100%;
+        --card-foreground: 0 0% 4%;
+        --popover: 0 0% 100%;
+        --popover-foreground: 0 0% 4%;
+        --primary: 158 44% 15%;
+        --primary-foreground: 0 0% 100%;
+        --secondary: 14 68% 63%;
+        --secondary-foreground: 0 0% 100%;
+        --muted: 48 25% 88%;
+        --muted-foreground: 137 12% 33%;
+        --accent: 82 41% 49%;
+        --accent-foreground: 0 0% 100%;
+        --destructive: 353 96% 43%;
+        --destructive-foreground: 0 0% 100%;
+        --border: 45 21% 82%;
+        --input: 45 21% 82%;
+        --ring: 158 44% 15%;
+        --chart-1: 158 44% 25%;
+        --chart-2: 14 68% 63%;
+        --chart-3: 82 41% 49%;
+        --chart-4: 40 60% 55%;
+        --chart-5: 200 30% 40%;
+        --radius: 0.75rem;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+    body {
+        @apply bg-background text-foreground;
+        margin: 0;
+        font-family: 'Figtree', sans-serif;
+        -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3, h4, .font-head {
+        font-family: 'Manrope', sans-serif;
+        letter-spacing: -0.02em;
+    }
+    ::selection {
+        background: hsl(82 41% 49% / 0.35);
+    }
+}
+
+@layer utilities {
+    .grain {
+        background-image: radial-gradient(hsl(137 12% 33% / 0.07) 1px, transparent 1px);
+        background-size: 18px 18px;
+    }
+    .rise {
+        animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+}
+
+@keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@layer base {
+    [data-debug-wrapper="true"] {
+        display: contents !important;
+    }
+}
