@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { OsmDemandMap } from "@/components/OsmDemandMap";
 
 const KEY = process.env.REACT_APP_GOOGLE_MAPS_API_KEY;
 
@@ -6,11 +7,15 @@ const loadGoogleMaps = () => {
   if (window.google?.maps) return Promise.resolve(window.google.maps);
   if (!window.__gmapsPromise) {
     window.__gmapsPromise = new Promise((resolve, reject) => {
+      window.gm_authFailure = () => {
+        window.__gmapsAuthFailed = true;
+        reject(new Error("google-auth-failure"));
+      };
       const s = document.createElement("script");
-      s.src = `https://maps.googleapis.com/maps/api/js?key=${KEY}&libraries=marker`;
+      s.src = `https://maps.googleapis.com/maps/api/js?key=${KEY}&loading=async`;
       s.async = true;
       s.onload = () => resolve(window.google.maps);
-      s.onerror = () => reject(new Error("Google Maps failed to load"));
+      s.onerror = () => reject(new Error("google-load-failed"));
       document.head.appendChild(s);
     });
   }
@@ -21,10 +26,10 @@ export const GoogleDemandMap = ({ records, center }) => {
   const ref = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef([]);
-  const [error, setError] = useState(!KEY ? "missing-key" : null);
+  const [fallback, setFallback] = useState(!KEY);
 
   useEffect(() => {
-    if (!KEY) return;
+    if (!KEY || fallback) return;
     let cancelled = false;
     loadGoogleMaps()
       .then((maps) => {
@@ -35,7 +40,6 @@ export const GoogleDemandMap = ({ records, center }) => {
             zoom: 6,
             mapTypeControl: false,
             streetViewControl: false,
-            styles: [{ featureType: "poi", stylers: [{ visibility: "off" }] }],
           });
         }
         markersRef.current.forEach((m) => m.setMap(null));
@@ -74,19 +78,21 @@ export const GoogleDemandMap = ({ records, center }) => {
           mapRef.current.setCenter(markersRef.current[0].getPosition());
           mapRef.current.setZoom(9);
         }
+        // Google renders a "can't load correctly" watermark when billing is off - detect and swap.
+        setTimeout(() => {
+          if (!cancelled && window.__gmapsAuthFailed) setFallback(true);
+        }, 2500);
       })
-      .catch(() => !cancelled && setError("load-failed"));
+      .catch(() => !cancelled && setFallback(true));
     return () => { cancelled = true; };
-  }, [records, center]);
+  }, [records, center, fallback]);
 
-  if (error) {
+  if (fallback) {
     return (
-      <div className="h-72 rounded-lg border border-dashed border-border flex items-center justify-center px-6 text-center"
-        data-testid="demand-map-error">
-        <p className="text-sm text-muted-foreground">
-          {error === "missing-key"
-            ? "Add REACT_APP_GOOGLE_MAPS_API_KEY to show the Google map of nearby demand."
-            : "Google Maps could not load. Check that the API key allows this domain and Maps JavaScript API is enabled."}
+      <div data-testid="demand-map-fallback">
+        <OsmDemandMap records={records} />
+        <p className="mt-2 text-xs text-muted-foreground">
+          Showing OpenStreetMap — enable billing on your Google Cloud project to switch to Google Maps.
         </p>
       </div>
     );
