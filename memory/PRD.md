@@ -22,6 +22,13 @@ AI recommends → farmer sells/stores/transports.
 
 ## Implemented (2026-06)
 - Google login + role/location onboarding
+- Multi-language UI: English, Hindi (हिंदी), Marathi (मराठी) with persisted language switcher
+- Price rise alerts: farmer sets a target ₹/quintal watch; a background loop checks live AGMARKNET prices every 30 min
+  and raises an alert on target hit or a >5% rise
+- Booking confirmation: transport and cold-storage bookings with confirmation code, cost estimate, capacity checks
+  (storage free capacity decrements) and cancellation
+- Demand map: geo-plotted bubble map of city-level crop demand (bubble size = quantity wanted)
+- Market insights from AGMARKNET: inter-mandi price spread, within-mandi spread and a hoarding/arbitrage signal
 - Farmer dashboard: harvest form, crop listing CRUD, offers received with accept/reject, alerts feed, nearby demand
 - AI recommendation (SELL_NOW / STORE / TRANSPORT) with confidence, reasoning, best market, partner, net income;
   deterministic rule-based fallback if the LLM fails
@@ -32,9 +39,10 @@ AI recommends → farmer sells/stores/transports.
 - Mobile responsive; test sessions documented in /app/memory/test_credentials.md
 
 ## Backlog
-- P0: price-rise alerts via background job (currently only buyer-offer alerts are generated)
-- P1: real map view for nearby demand; chat between farmer and buyer; multi-language (Hindi/Marathi)
-- P2: booking flow for transport/storage; price history trend charts; SMS/WhatsApp notifications
+- P0: eNAM inter-mandi trade data and Consumer Affairs (PMD) wholesale-vs-retail spread for a sharper hoarding signal
+- P1: multi-year price history / seasonality forecasting (store daily AGMARKNET snapshots), PM Gati Shakti route planning,
+  IMD rainfall & diesel price index inputs to the AI advisor
+- P2: SMS/WhatsApp delivery of alerts, farmer↔buyer chat, spoilage-risk ML model on transit data
 
 ## Notes
 - Transporters, storage facilities and nearby-demand records are MOCKED seed data.

@@ -2,6 +2,7 @@ import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/AuthContext";
+import { I18nProvider } from "@/i18n";
 import { AuthCallback } from "@/components/AuthCallback";
 import Landing from "@/pages/Landing";
 import Onboarding from "@/pages/Onboarding";
@@ -45,10 +46,12 @@ export default function App() {
   return (
     <div className="App">
       <BrowserRouter>
-        <AuthProvider>
-          <AppRouter />
-          <Toaster />
-        </AuthProvider>
+        <I18nProvider>
+          <AuthProvider>
+            <AppRouter />
+            <Toaster />
+          </AuthProvider>
+        </I18nProvider>
       </BrowserRouter>
     </div>
   );

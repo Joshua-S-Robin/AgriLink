@@ -1,18 +1,21 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/AuthContext";
+import { useI18n, LANGS } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Leaf, LayoutDashboard, LineChart, Store, Truck, LogOut, Menu } from "lucide-react";
 import { useState } from "react";
 
 const NAV = [
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, id: "nav-dashboard" },
-  { to: "/market", label: "Mandi Prices", icon: LineChart, id: "nav-market" },
-  { to: "/marketplace", label: "Marketplace", icon: Store, id: "nav-marketplace" },
-  { to: "/logistics", label: "Transport & Storage", icon: Truck, id: "nav-logistics" },
+  { to: "/dashboard", key: "dashboard", icon: LayoutDashboard, id: "nav-dashboard" },
+  { to: "/market", key: "market", icon: LineChart, id: "nav-market" },
+  { to: "/marketplace", key: "marketplace", icon: Store, id: "nav-marketplace" },
+  { to: "/logistics", key: "logistics", icon: Truck, id: "nav-logistics" },
 ];
 
 export const Shell = ({ children }) => {
   const { user, logout } = useAuth();
+  const { lang, setLang, t } = useI18n();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -33,12 +36,18 @@ export const Shell = ({ children }) => {
               <Link key={n.to} to={n.to} data-testid={n.id}
                 className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                   pathname === n.to ? "bg-primary text-primary-foreground" : "hover:bg-muted text-foreground/80"}`}>
-                {n.label}
+                {t(n.key)}
               </Link>
             ))}
           </nav>
 
           <div className="flex items-center gap-2">
+            <Select value={lang} onValueChange={setLang}>
+              <SelectTrigger className="h-9 w-[104px] text-sm" data-testid="lang-select"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {LANGS.map((l) => <SelectItem key={l.code} value={l.code} data-testid={`lang-${l.code}`}>{l.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
             {user && (
               <span className="hidden sm:flex items-center gap-2 text-sm" data-testid="user-badge">
                 {user.picture && <img src={user.picture} alt="" className="w-7 h-7 rounded-full border border-border" />}
@@ -46,7 +55,7 @@ export const Shell = ({ children }) => {
                 <span className="text-xs px-2 py-0.5 rounded-full bg-accent/15 text-muted-foreground capitalize">{user.role}</span>
               </span>
             )}
-            <Button variant="ghost" size="icon" onClick={logout} data-testid="logout-btn" title="Logout">
+            <Button variant="ghost" size="icon" onClick={logout} data-testid="logout-btn" title={t("logout")}>
               <LogOut className="w-4 h-4" />
             </Button>
             <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setOpen(!open)} data-testid="mobile-menu-btn">
@@ -60,7 +69,7 @@ export const Shell = ({ children }) => {
               <Link key={n.to} to={n.to} onClick={() => setOpen(false)}
                 data-testid={`m-${n.id}`}
                 className="py-2.5 text-sm font-medium flex items-center gap-2">
-                <n.icon className="w-4 h-4 text-muted-foreground" /> {n.label}
+                <n.icon className="w-4 h-4 text-muted-foreground" /> {t(n.key)}
               </Link>
             ))}
           </nav>

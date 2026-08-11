@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
 import { useAuth } from "@/AuthContext";
+import { useI18n } from "@/i18n";
 import { Shell } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import { MapPin, CalendarDays } from "lucide-react";
 
 export default function Marketplace() {
   const { user } = useAuth();
+  const { t } = useI18n();
   const [listings, setListings] = useState([]);
   const [active, setActive] = useState(null);
   const [offer, setOffer] = useState({ price_per_quintal: "", quantity_quintal: "", message: "" });
@@ -36,8 +38,8 @@ export default function Marketplace() {
 
   return (
     <Shell>
-      <h1 className="text-3xl md:text-4xl font-extrabold tracking-tighter text-primary">Produce marketplace</h1>
-      <p className="mt-2 text-muted-foreground">{listings.length} open listings from farmers.</p>
+      <h1 className="text-3xl md:text-4xl font-extrabold tracking-tighter text-primary">{t("produceMarketplace")}</h1>
+      <p className="mt-2 text-muted-foreground">{listings.length} {t("openListings")}</p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-8" data-testid="marketplace-list">
         {listings.length === 0 && <p className="text-muted-foreground">No open listings right now.</p>}
@@ -51,7 +53,7 @@ export default function Marketplace() {
             {user?.role === "buyer" && l.farmer_id !== user.user_id && (
               <Button className="mt-4 w-full rounded-lg" data-testid={`offer-btn-${l.listing_id}`}
                 onClick={() => { setActive(l); setOffer({ ...offer, quantity_quintal: l.quantity_quintal }); }}>
-                Send offer
+                {t("sendOffer")}
               </Button>
             )}
           </div>
@@ -63,21 +65,21 @@ export default function Marketplace() {
           <DialogHeader><DialogTitle>Offer for {active?.crop}</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
-              <Label>Price ₹ per quintal</Label>
+              <Label>{t("price")}</Label>
               <Input type="number" className="mt-1.5" data-testid="offer-price-input" value={offer.price_per_quintal}
                 onChange={(e) => setOffer({ ...offer, price_per_quintal: e.target.value })} />
             </div>
             <div>
-              <Label>Quantity (quintal)</Label>
+              <Label>{t("quantity")}</Label>
               <Input type="number" className="mt-1.5" data-testid="offer-qty-input" value={offer.quantity_quintal}
                 onChange={(e) => setOffer({ ...offer, quantity_quintal: e.target.value })} />
             </div>
             <div>
-              <Label>Message</Label>
+              <Label>{t("message")}</Label>
               <Input className="mt-1.5" data-testid="offer-message-input" value={offer.message}
                 onChange={(e) => setOffer({ ...offer, message: e.target.value })} />
             </div>
-            <Button onClick={sendOffer} className="w-full rounded-lg" data-testid="submit-offer-btn">Send offer</Button>
+            <Button onClick={sendOffer} className="w-full rounded-lg" data-testid="submit-offer-btn">{t("sendOffer")}</Button>
           </div>
         </DialogContent>
       </Dialog>

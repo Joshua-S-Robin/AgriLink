@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
 import { useAuth } from "@/AuthContext";
+import { useI18n } from "@/i18n";
 import { Shell } from "@/components/Shell";
+import { DemandMap } from "@/components/DemandMap";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import {
-  Sparkles, Loader2, Trash2, Bell, MapPin, IndianRupee, TrendingUp, Warehouse, Truck, Package,
+  Sparkles, Loader2, Trash2, Bell, MapPin, IndianRupee, TrendingUp, Warehouse, Truck, Package, BellPlus, Ticket,
 } from "lucide-react";
 
 const CROPS = ["Onion", "Tomato", "Potato", "Wheat", "Soyabean", "Banana", "Rice", "Maize", "Grapes", "Cabbage", "Chilli", "Apple"];
@@ -21,11 +23,15 @@ const DECISION_META = {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { t } = useI18n();
   const [form, setForm] = useState({ crop: "Onion", quantity_quintal: 50, harvest_date: new Date().toISOString().slice(0, 10), expected_price: "" });
   const [listings, setListings] = useState([]);
   const [offers, setOffers] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [demand, setDemand] = useState([]);
+  const [watches, setWatches] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [target, setTarget] = useState(2500);
   const [rec, setRec] = useState(null);
   const [recLoading, setRecLoading] = useState(false);
   const [calc, setCalc] = useState(null);
@@ -34,14 +40,19 @@ export default function Dashboard() {
   const isBuyer = user?.role === "buyer";
 
   const load = async () => {
-    const reqs = [api.get("/alerts"), api.get("/demand")];
-    reqs.push(isBuyer ? api.get("/offers/sent") : api.get("/offers/received"));
+    const reqs = [
+      api.get("/alerts"), api.get("/demand"),
+      isBuyer ? api.get("/offers/sent") : api.get("/offers/received"),
+      api.get("/watches"), api.get("/bookings"),
+    ];
     if (!isBuyer) reqs.push(api.get("/listings/mine"));
     const res = await Promise.allSettled(reqs);
     if (res[0].status === "fulfilled") setAlerts(res[0].value.data);
     if (res[1].status === "fulfilled") setDemand(res[1].value.data.records);
     if (res[2].status === "fulfilled") setOffers(res[2].value.data);
-    if (!isBuyer && res[3]?.status === "fulfilled") setListings(res[3].value.data);
+    if (res[3].status === "fulfilled") setWatches(res[3].value.data);
+    if (res[4].status === "fulfilled") setBookings(res[4].value.data);
+    if (!isBuyer && res[5]?.status === "fulfilled") setListings(res[5].value.data);
   };
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [isBuyer]);
@@ -90,6 +101,27 @@ export default function Dashboard() {
     setCalc(data);
   };
 
+  const addWatch = async () => {
+    try {
+      await api.post("/watches", { crop: form.crop, state: user.state, target_price: Number(target) });
+      toast.success(`Alert set for ${form.crop} above ₹${target}`);
+      load();
+    } catch {
+      toast.error("Could not create alert");
+    }
+  };
+
+  const removeWatch = async (id) => {
+    await api.delete(`/watches/${id}`);
+    load();
+  };
+
+  const cancelBooking = async (id) => {
+    await api.delete(`/bookings/${id}`);
+    toast.success("Booking cancelled");
+    load();
+  };
+
   const removeListing = async (id) => {
     await api.delete(`/listings/${id}`);
     toast.success("Listing removed");
@@ -107,7 +139,7 @@ export default function Dashboard() {
   return (
     <Shell>
       <h1 className="text-3xl md:text-4xl font-extrabold tracking-tighter text-primary" data-testid="dashboard-title">
-        {isBuyer ? "Buyer dashboard" : "Farmer dashboard"}
+        {isBuyer ? t("buyerDashboard") : t("farmerDashboard")}
       </h1>
       <p className="mt-2 text-muted-foreground flex items-center gap-1">
         <MapPin className="w-4 h-4" /> {user?.district}, {user?.state}
@@ -116,10 +148,10 @@ export default function Dashboard() {
       {!isBuyer && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-8">
           <div className="lg:col-span-5 bg-card border border-border rounded-xl p-6" data-testid="harvest-form">
-            <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><Package className="w-5 h-5 text-accent" /> Your harvest</h2>
+            <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><Package className="w-5 h-5 text-accent" /> {t("yourHarvest")}</h2>
             <div className="mt-4 space-y-4">
               <div>
-                <Label>Crop</Label>
+                <Label>{t("crop")}</Label>
                 <Select value={form.crop} onValueChange={(v) => setForm({ ...form, crop: v })}>
                   <SelectTrigger className="mt-1.5" data-testid="crop-select"><SelectValue /></SelectTrigger>
                   <SelectContent>{CROPS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
@@ -127,57 +159,57 @@ export default function Dashboard() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label>Quantity (quintal)</Label>
+                  <Label>{t("quantity")}</Label>
                   <Input type="number" data-testid="quantity-input" className="mt-1.5" value={form.quantity_quintal}
                     onChange={(e) => setForm({ ...form, quantity_quintal: e.target.value })} />
                 </div>
                 <div>
-                  <Label>Harvest date</Label>
+                  <Label>{t("harvestDate")}</Label>
                   <Input type="date" data-testid="harvest-date-input" className="mt-1.5" value={form.harvest_date}
                     onChange={(e) => setForm({ ...form, harvest_date: e.target.value })} />
                 </div>
               </div>
               <div>
-                <Label>Expected price ₹/quintal (optional)</Label>
+                <Label>{t("expectedPrice")}</Label>
                 <Input type="number" data-testid="expected-price-input" className="mt-1.5" value={form.expected_price}
                   onChange={(e) => setForm({ ...form, expected_price: e.target.value })} />
               </div>
               <div className="flex flex-wrap gap-3 pt-1">
                 <Button onClick={getRec} data-testid="get-recommendation-btn" className="rounded-lg transition-transform hover:-translate-y-[1px]">
                   {recLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
-                  Sell, store or move?
+                  {t("askAi")}
                 </Button>
-                <Button variant="outline" onClick={createListing} data-testid="create-listing-btn" className="rounded-lg">List for buyers</Button>
+                <Button variant="outline" onClick={createListing} data-testid="create-listing-btn" className="rounded-lg">{t("listForBuyers")}</Button>
               </div>
             </div>
           </div>
 
           <div className="lg:col-span-7 rounded-xl border border-primary/20 bg-gradient-to-br from-[#86B049]/10 to-transparent p-6" data-testid="ai-recommendation-card">
             <h2 className="text-xl font-bold tracking-tight flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-accent" /> AI recommendation
+              <Sparkles className="w-5 h-5 text-accent" /> {t("aiRecommendation")}
             </h2>
-            {!rec && !recLoading && <p className="mt-4 text-muted-foreground">Enter your harvest details and tap “Sell, store or move?”.</p>}
-            {recLoading && <p className="mt-4 text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Analysing mandi prices, perishability and logistics…</p>}
+            {!rec && !recLoading && <p className="mt-4 text-muted-foreground">{t("aiEmpty")}</p>}
+            {recLoading && <p className="mt-4 text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> {t("analysing")}</p>}
             {rec && (
               <div className="mt-4 rise" data-testid="recommendation-result">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-semibold ${Meta.tone}`} data-testid="recommendation-decision">
                     <Meta.icon className="w-4 h-4" /> {Meta.label}
                   </span>
-                  <span className="text-sm text-muted-foreground">Confidence {rec.confidence}% · {rec.ai ? "AI" : "rule-based"}</span>
+                  <span className="text-sm text-muted-foreground">{t("confidence")} {rec.confidence}% · {rec.ai ? "AI" : "rule-based"}</span>
                 </div>
                 <h3 className="mt-4 text-lg font-semibold">{rec.headline}</h3>
                 <ul className="mt-3 space-y-1.5 text-sm text-foreground/90">
                   {(rec.reasoning || []).map((r, i) => <li key={i} className="flex gap-2"><span className="text-accent">•</span>{r}</li>)}
                 </ul>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-5">
-                  <Stat label="Best price" value={`₹${Math.round(rec.expected_price_per_quintal || 0).toLocaleString("en-IN")}`} />
-                  <Stat label="Est. net income" value={`₹${Math.round(rec.estimated_net_income || 0).toLocaleString("en-IN")}`} />
-                  <Stat label="Market" value={rec.recommended_market || "—"} />
-                  <Stat label="Partner" value={rec.recommended_partner || "—"} />
+                  <Stat label={t("bestPrice")} value={`₹${Math.round(rec.expected_price_per_quintal || 0).toLocaleString("en-IN")}`} />
+                  <Stat label={t("netIncome")} value={`₹${Math.round(rec.estimated_net_income || 0).toLocaleString("en-IN")}`} />
+                  <Stat label={t("marketLabel")} value={rec.recommended_market || "—"} />
+                  <Stat label={t("partner")} value={rec.recommended_partner || "—"} />
                 </div>
-                <p className="mt-4 text-sm text-muted-foreground">Risk: {rec.risk}</p>
-                <p className="mt-1 text-xs text-muted-foreground">Prices: {rec.price_source}</p>
+                <p className="mt-4 text-sm text-muted-foreground">{t("risk")}: {rec.risk}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{t("prices")}: {rec.price_source}</p>
               </div>
             )}
           </div>
@@ -187,9 +219,9 @@ export default function Dashboard() {
       {!isBuyer && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4">
           <div className="lg:col-span-5 bg-card border border-border rounded-xl p-6" data-testid="calculator-card">
-            <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><IndianRupee className="w-5 h-5 text-accent" /> Expected income</h2>
+            <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><IndianRupee className="w-5 h-5 text-accent" /> {t("expectedIncome")}</h2>
             <div className="grid grid-cols-2 gap-3 mt-4">
-              {[["price_per_quintal", "Price ₹/qtl"], ["distance_km", "Distance km"], ["storage_days", "Storage days"], ["transport_rate_per_km", "₹/km"]].map(([k, l]) => (
+              {[["price_per_quintal", "₹/qtl"], ["distance_km", t("distanceKm")], ["storage_days", t("days")], ["transport_rate_per_km", "₹/km"]].map(([k, l]) => (
                 <div key={k}>
                   <Label>{l}</Label>
                   <Input type="number" className="mt-1.5" data-testid={`calc-${k}`} value={calcForm[k]}
@@ -197,16 +229,16 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
-            <Button onClick={runCalc} variant="outline" className="mt-4 rounded-lg" data-testid="calculate-btn">Calculate</Button>
+            <Button onClick={runCalc} variant="outline" className="mt-4 rounded-lg" data-testid="calculate-btn">{t("calculate")}</Button>
             {calc && (
               <div className="mt-5 space-y-2 text-sm" data-testid="calc-result">
-                <Row l="Gross income" v={calc.gross_income} />
-                <Row l="Transport" v={-calc.transport_cost} />
-                <Row l="Storage" v={-calc.storage_cost} />
-                <Row l="Mandi commission" v={-calc.mandi_commission} />
-                <Row l={`Spoilage (${calc.spoilage_pct}%)`} v={-calc.spoilage_loss} />
+                <Row l={t("grossIncome")} v={calc.gross_income} />
+                <Row l={t("transport")} v={-calc.transport_cost} />
+                <Row l={t("storage")} v={-calc.storage_cost} />
+                <Row l={t("commission")} v={-calc.mandi_commission} />
+                <Row l={`${t("spoilage")} (${calc.spoilage_pct}%)`} v={-calc.spoilage_loss} />
                 <div className="pt-2 border-t border-border flex justify-between font-bold text-base">
-                  <span>Net income</span>
+                  <span>{t("netIncomeTotal")}</span>
                   <span className="text-primary" data-testid="calc-net">₹{calc.net_income.toLocaleString("en-IN")}</span>
                 </div>
               </div>
@@ -214,15 +246,15 @@ export default function Dashboard() {
           </div>
 
           <div className="lg:col-span-7 bg-card border border-border rounded-xl p-6" data-testid="my-listings">
-            <h2 className="text-xl font-bold tracking-tight">My listings ({listings.length})</h2>
+            <h2 className="text-xl font-bold tracking-tight">{t("myListings")} ({listings.length})</h2>
             <div className="mt-4 space-y-3">
-              {listings.length === 0 && <p className="text-muted-foreground text-sm">No listings yet.</p>}
+              {listings.length === 0 && <p className="text-muted-foreground text-sm">{t("noListings")}</p>}
               {listings.map((l) => (
                 <div key={l.listing_id} className="flex items-center justify-between border border-border rounded-lg p-4" data-testid={`listing-${l.listing_id}`}>
                   <div>
                     <p className="font-semibold">{l.crop} · {l.quantity_quintal} qtl</p>
-                    <p className="text-sm text-muted-foreground">Harvest {l.harvest_date} · {l.status}
-                      {l.expected_price ? ` · ask ₹${l.expected_price}` : ""}</p>
+                    <p className="text-sm text-muted-foreground">{l.harvest_date} · {l.status}
+                      {l.expected_price ? ` · ₹${l.expected_price}` : ""}</p>
                   </div>
                   <Button variant="ghost" size="icon" onClick={() => removeListing(l.listing_id)} data-testid={`delete-listing-${l.listing_id}`}>
                     <Trash2 className="w-4 h-4 text-destructive" />
@@ -235,33 +267,62 @@ export default function Dashboard() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mt-4">
-        <div className="lg:col-span-7 bg-card border border-border rounded-xl p-6" data-testid="offers-card">
-          <h2 className="text-xl font-bold tracking-tight">{isBuyer ? "Offers I sent" : "Buyer offers received"} ({offers.length})</h2>
-          <div className="mt-4 space-y-3">
-            {offers.length === 0 && <p className="text-muted-foreground text-sm">Nothing here yet.</p>}
-            {offers.map((o) => (
-              <div key={o.offer_id} className="border border-border rounded-lg p-4 flex flex-wrap gap-3 items-center justify-between" data-testid={`offer-${o.offer_id}`}>
-                <div>
-                  <p className="font-semibold">{o.crop} · ₹{o.price_per_quintal}/qtl × {o.quantity_quintal} qtl</p>
-                  <p className="text-sm text-muted-foreground">{isBuyer ? `Status: ${o.status}` : `From ${o.buyer_name} · ${o.status}`}</p>
-                  {o.message && <p className="text-sm text-muted-foreground mt-1">“{o.message}”</p>}
-                </div>
-                {!isBuyer && o.status === "pending" && (
-                  <div className="flex gap-2">
-                    <Button size="sm" className="rounded-lg" onClick={() => actOffer(o.offer_id, "accept")} data-testid={`accept-${o.offer_id}`}>Accept</Button>
-                    <Button size="sm" variant="outline" className="rounded-lg" onClick={() => actOffer(o.offer_id, "reject")} data-testid={`reject-${o.offer_id}`}>Reject</Button>
+        <div className="lg:col-span-7 space-y-4">
+          <div className="bg-card border border-border rounded-xl p-6" data-testid="offers-card">
+            <h2 className="text-xl font-bold tracking-tight">{isBuyer ? t("offersSent") : t("offersReceived")} ({offers.length})</h2>
+            <div className="mt-4 space-y-3">
+              {offers.length === 0 && <p className="text-muted-foreground text-sm">{t("nothingYet")}</p>}
+              {offers.map((o) => (
+                <div key={o.offer_id} className="border border-border rounded-lg p-4 flex flex-wrap gap-3 items-center justify-between" data-testid={`offer-${o.offer_id}`}>
+                  <div>
+                    <p className="font-semibold">{o.crop} · ₹{o.price_per_quintal}/qtl × {o.quantity_quintal} qtl</p>
+                    <p className="text-sm text-muted-foreground">{isBuyer ? o.status : `${o.buyer_name} · ${o.status}`}</p>
+                    {o.message && <p className="text-sm text-muted-foreground mt-1">“{o.message}”</p>}
                   </div>
-                )}
-              </div>
-            ))}
+                  {!isBuyer && o.status === "pending" && (
+                    <div className="flex gap-2">
+                      <Button size="sm" className="rounded-lg" onClick={() => actOffer(o.offer_id, "accept")} data-testid={`accept-${o.offer_id}`}>{t("accept")}</Button>
+                      <Button size="sm" variant="outline" className="rounded-lg" onClick={() => actOffer(o.offer_id, "reject")} data-testid={`reject-${o.offer_id}`}>{t("reject")}</Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-card border border-border rounded-xl p-6" data-testid="demand-map-card">
+            <h2 className="text-xl font-bold tracking-tight">{t("demandMap")}</h2>
+            <p className="text-sm text-muted-foreground mt-1">{t("nearbyDemand")} · bubble size = quantity wanted</p>
+            <DemandMap records={demand} />
+          </div>
+
+          <div className="bg-card border border-border rounded-xl p-6" data-testid="bookings-card">
+            <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><Ticket className="w-5 h-5 text-accent" /> {t("bookings")} ({bookings.length})</h2>
+            <div className="mt-4 space-y-3">
+              {bookings.length === 0 && <p className="text-muted-foreground text-sm">{t("noBookings")}</p>}
+              {bookings.map((b) => (
+                <div key={b.booking_id} className="border border-border rounded-lg p-4 flex flex-wrap items-center justify-between gap-3" data-testid={`booking-${b.booking_id}`}>
+                  <div>
+                    <p className="font-semibold">{b.partner_name} · {b.kind}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {t("bookingCode")} {b.code} · {b.crop} · {b.quantity_quintal} qtl · ₹{b.estimated_cost.toLocaleString("en-IN")} · {b.status}
+                    </p>
+                    <p className="text-sm text-muted-foreground">{b.partner_phone}</p>
+                  </div>
+                  {b.status === "confirmed" && (
+                    <Button size="sm" variant="outline" className="rounded-lg" onClick={() => cancelBooking(b.booking_id)} data-testid={`cancel-booking-${b.booking_id}`}>{t("cancel")}</Button>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
         <div className="lg:col-span-5 space-y-4">
           <div className="bg-card border border-border rounded-xl p-6" data-testid="alerts-card">
-            <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><Bell className="w-5 h-5 text-secondary" /> Alerts</h2>
-            <div className="mt-4 space-y-3">
-              {alerts.length === 0 && <p className="text-muted-foreground text-sm">No alerts yet.</p>}
+            <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><Bell className="w-5 h-5 text-secondary" /> {t("alerts")}</h2>
+            <div className="mt-4 space-y-3 max-h-72 overflow-y-auto">
+              {alerts.length === 0 && <p className="text-muted-foreground text-sm">{t("noAlerts")}</p>}
               {alerts.map((a) => (
                 <div key={a.alert_id} className="border-l-2 border-secondary pl-3" data-testid={`alert-${a.alert_id}`}>
                   <p className="font-medium text-sm">{a.title}</p>
@@ -271,8 +332,34 @@ export default function Dashboard() {
             </div>
           </div>
 
+          {!isBuyer && (
+            <div className="bg-card border border-border rounded-xl p-6" data-testid="watch-card">
+              <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><BellPlus className="w-5 h-5 text-accent" /> {t("priceWatch")}</h2>
+              <div className="mt-4">
+                <Label>{t("targetPrice")}</Label>
+                <div className="flex gap-2 mt-1.5">
+                  <Input type="number" value={target} data-testid="watch-target-input" onChange={(e) => setTarget(e.target.value)} />
+                  <Button onClick={addWatch} className="rounded-lg shrink-0" data-testid="add-watch-btn">{t("addWatch")}</Button>
+                </div>
+                <p className="text-xs text-muted-foreground mt-2">{form.crop} · {user?.state} · checked against live AGMARKNET prices every 30 min</p>
+              </div>
+              <div className="mt-4 space-y-2">
+                {watches.length === 0 && <p className="text-muted-foreground text-sm">{t("noWatches")}</p>}
+                {watches.map((w) => (
+                  <div key={w.watch_id} className="flex items-center justify-between text-sm border border-border rounded-lg px-3 py-2" data-testid={`watch-${w.watch_id}`}>
+                    <span>{w.crop} · {w.state} · ≥ ₹{w.target_price}
+                      {w.last_price ? <span className="text-muted-foreground"> (now ₹{Math.round(w.last_price)})</span> : null}</span>
+                    <Button variant="ghost" size="icon" onClick={() => removeWatch(w.watch_id)} data-testid={`delete-watch-${w.watch_id}`}>
+                      <Trash2 className="w-4 h-4 text-destructive" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="bg-card border border-border rounded-xl p-6" data-testid="demand-card">
-            <h2 className="text-xl font-bold tracking-tight">Nearby demand</h2>
+            <h2 className="text-xl font-bold tracking-tight">{t("nearbyDemand")}</h2>
             <div className="mt-4 space-y-3">
               {demand.map((d) => (
                 <div key={d.id} className="flex items-center justify-between text-sm" data-testid={`demand-${d.id}`}>

@@ -16,12 +16,16 @@ STORAGES = [
 ]
 
 DEMAND = [
-    {"id": "d1", "crop": "Onion", "city": "Mumbai", "state": "Maharashtra", "demand_quintal": 4200, "offer_price": 2450, "trend": "up", "distance_km": 165},
-    {"id": "d2", "crop": "Tomato", "city": "Surat", "state": "Gujarat", "demand_quintal": 1800, "offer_price": 1980, "trend": "up", "distance_km": 310},
-    {"id": "d3", "crop": "Potato", "city": "Delhi", "state": "Delhi", "demand_quintal": 9500, "offer_price": 1420, "trend": "flat", "distance_km": 1180},
-    {"id": "d4", "crop": "Wheat", "city": "Kanpur", "state": "Uttar Pradesh", "demand_quintal": 15000, "offer_price": 2520, "trend": "up", "distance_km": 880},
-    {"id": "d5", "crop": "Soyabean", "city": "Indore", "state": "Madhya Pradesh", "demand_quintal": 6400, "offer_price": 4680, "trend": "down", "distance_km": 45},
-    {"id": "d6", "crop": "Banana", "city": "Bengaluru", "state": "Karnataka", "demand_quintal": 2300, "offer_price": 1750, "trend": "up", "distance_km": 620},
+    {"id": "d1", "crop": "Onion", "city": "Mumbai", "state": "Maharashtra", "demand_quintal": 4200, "offer_price": 2450, "trend": "up", "distance_km": 165, "lat": 19.08, "lon": 72.88},
+    {"id": "d2", "crop": "Tomato", "city": "Surat", "state": "Gujarat", "demand_quintal": 1800, "offer_price": 1980, "trend": "up", "distance_km": 310, "lat": 21.17, "lon": 72.83},
+    {"id": "d3", "crop": "Potato", "city": "Delhi", "state": "Delhi", "demand_quintal": 9500, "offer_price": 1420, "trend": "flat", "distance_km": 1180, "lat": 28.61, "lon": 77.21},
+    {"id": "d4", "crop": "Wheat", "city": "Kanpur", "state": "Uttar Pradesh", "demand_quintal": 15000, "offer_price": 2520, "trend": "up", "distance_km": 880, "lat": 26.45, "lon": 80.33},
+    {"id": "d5", "crop": "Soyabean", "city": "Indore", "state": "Madhya Pradesh", "demand_quintal": 6400, "offer_price": 4680, "trend": "down", "distance_km": 45, "lat": 22.72, "lon": 75.86},
+    {"id": "d6", "crop": "Banana", "city": "Bengaluru", "state": "Karnataka", "demand_quintal": 2300, "offer_price": 1750, "trend": "up", "distance_km": 620, "lat": 12.97, "lon": 77.59},
+    {"id": "d7", "crop": "Onion", "city": "Kolkata", "state": "West Bengal", "demand_quintal": 3100, "offer_price": 2610, "trend": "up", "distance_km": 1680, "lat": 22.57, "lon": 88.36},
+    {"id": "d8", "crop": "Grapes", "city": "Chennai", "state": "Tamil Nadu", "demand_quintal": 900, "offer_price": 5400, "trend": "flat", "distance_km": 1230, "lat": 13.08, "lon": 80.27},
+    {"id": "d9", "crop": "Wheat", "city": "Ahmedabad", "state": "Gujarat", "demand_quintal": 7400, "offer_price": 2480, "trend": "up", "distance_km": 520, "lat": 23.02, "lon": 72.57},
+    {"id": "d10", "crop": "Potato", "city": "Hyderabad", "state": "Telangana", "demand_quintal": 5200, "offer_price": 1560, "trend": "up", "distance_km": 640, "lat": 17.38, "lon": 78.48},
 ]
 
 PERISHABILITY = {

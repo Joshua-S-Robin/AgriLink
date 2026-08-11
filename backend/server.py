@@ -4,6 +4,7 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import json
+import asyncio
 import logging
 import uuid
 import httpx
@@ -78,6 +79,21 @@ class RecommendRequest(BaseModel):
     harvest_date: str
     district: Optional[str] = "Nashik"
     state: Optional[str] = "Maharashtra"
+
+
+class WatchCreate(BaseModel):
+    crop: str
+    state: Optional[str] = "Maharashtra"
+    target_price: float
+
+
+class BookingCreate(BaseModel):
+    kind: str
+    partner_id: str
+    crop: str
+    quantity_quintal: float
+    days: Optional[int] = 0
+    distance_km: Optional[float] = 0
 
 
 class CalcRequest(BaseModel):
@@ -350,12 +366,177 @@ async def transport(quantity_quintal: float = 10, refrigerated: Optional[bool] =
 
 @api_router.get("/storage")
 async def storage(quantity_quintal: float = 10, district: Optional[str] = None):
-    rows = [s for s in STORAGES if s["available_capacity_quintal"] >= quantity_quintal]
+    booked = {}
+    async for b in db.bookings.find({"kind": "storage", "status": "confirmed"}, {"_id": 0}):
+        booked[b["partner_id"]] = booked.get(b["partner_id"], 0) + b["quantity_quintal"]
+    rows = []
+    for s in STORAGES:
+        free = max(0, s["available_capacity_quintal"] - booked.get(s["id"], 0))
+        if free >= quantity_quintal:
+            rows.append({**s, "available_capacity_quintal": free})
     if district:
         rows.sort(key=lambda s: (s["district"].lower() != district.lower(), s["distance_km"]))
     else:
         rows.sort(key=lambda s: s["distance_km"])
     return {"count": len(rows), "records": rows}
+
+
+# ---------- Bookings ----------
+@api_router.post("/bookings")
+async def create_booking(payload: BookingCreate, user: User = Depends(get_current_user)):
+    if payload.kind not in ("transport", "storage"):
+        raise HTTPException(status_code=400, detail="kind must be transport or storage")
+    pool = TRANSPORTERS if payload.kind == "transport" else STORAGES
+    partner = next((p for p in pool if p["id"] == payload.partner_id), None)
+    if not partner:
+        raise HTTPException(status_code=404, detail="Partner not found")
+    if payload.quantity_quintal <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be greater than 0")
+    if payload.kind == "storage":
+        free = (await storage(0))["records"]
+        current = next((s for s in free if s["id"] == partner["id"]), None)
+        if not current or current["available_capacity_quintal"] < payload.quantity_quintal:
+            raise HTTPException(status_code=400, detail="Not enough free capacity left")
+        cost = partner["rate_per_quintal_per_day"] * payload.quantity_quintal * max(1, payload.days)
+    else:
+        trips = max(1, -(-payload.quantity_quintal // partner["capacity_quintal"]))
+        cost = partner["rate_per_km"] * max(1, payload.distance_km) * trips
+    booking = {
+        "booking_id": f"bkg_{uuid.uuid4().hex[:8]}",
+        "code": f"AGL-{uuid.uuid4().hex[:6].upper()}",
+        "user_id": user.user_id,
+        "kind": payload.kind,
+        "partner_id": partner["id"],
+        "partner_name": partner["name"],
+        "partner_phone": partner["phone"],
+        "crop": payload.crop,
+        "quantity_quintal": payload.quantity_quintal,
+        "days": payload.days,
+        "distance_km": payload.distance_km,
+        "estimated_cost": round(cost),
+        "status": "confirmed",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.bookings.insert_one(dict(booking))
+    await db.alerts.insert_one({
+        "alert_id": f"alr_{uuid.uuid4().hex[:8]}", "user_id": user.user_id, "type": "booking",
+        "title": f"{payload.kind.title()} booking confirmed · {booking['code']}",
+        "body": f"{partner['name']} · {payload.quantity_quintal} quintal · ₹{booking['estimated_cost']:,} estimated.",
+        "created_at": datetime.now(timezone.utc).isoformat(), "read": False,
+    })
+    return booking
+
+
+@api_router.get("/bookings")
+async def my_bookings(user: User = Depends(get_current_user)):
+    return await db.bookings.find({"user_id": user.user_id}, {"_id": 0}).sort("created_at", -1).to_list(100)
+
+
+@api_router.delete("/bookings/{booking_id}")
+async def cancel_booking(booking_id: str, user: User = Depends(get_current_user)):
+    res = await db.bookings.update_one({"booking_id": booking_id, "user_id": user.user_id},
+                                       {"$set": {"status": "cancelled"}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    return {"ok": True}
+
+
+# ---------- Price watches & rise alerts ----------
+@api_router.post("/watches")
+async def create_watch(payload: WatchCreate, user: User = Depends(get_current_user)):
+    watch = {
+        "watch_id": f"wch_{uuid.uuid4().hex[:8]}",
+        "user_id": user.user_id,
+        "crop": payload.crop,
+        "state": payload.state,
+        "target_price": payload.target_price,
+        "last_price": None,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.watches.insert_one(dict(watch))
+    await check_watches()
+    return watch
+
+
+@api_router.get("/watches")
+async def my_watches(user: User = Depends(get_current_user)):
+    return await db.watches.find({"user_id": user.user_id}, {"_id": 0}).sort("created_at", -1).to_list(100)
+
+
+@api_router.delete("/watches/{watch_id}")
+async def delete_watch(watch_id: str, user: User = Depends(get_current_user)):
+    res = await db.watches.delete_one({"watch_id": watch_id, "user_id": user.user_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Watch not found")
+    return {"ok": True}
+
+
+async def check_watches():
+    """Compare live AGMARKNET prices against each watch and raise alerts on target hit / price rise."""
+    watches = await db.watches.find({}, {"_id": 0}).to_list(500)
+    cache = {}
+    for w in watches:
+        key = (w["crop"], w["state"])
+        if key not in cache:
+            rows, _ = await fetch_prices(w["crop"], w["state"], 40)
+            cache[key] = max([r["modal_price"] for r in rows], default=0)
+        best = cache[key]
+        if not best:
+            continue
+        prev = w.get("last_price")
+        reason = None
+        if best >= w["target_price"] and (prev is None or prev < w["target_price"]):
+            reason = f"{w['crop']} hit your target — best mandi price is ₹{best:.0f}/quintal in {w['state']}."
+        elif prev and best > prev * 1.05:
+            reason = f"{w['crop']} price rose {((best / prev) - 1) * 100:.1f}% to ₹{best:.0f}/quintal in {w['state']}."
+        await db.watches.update_one({"watch_id": w["watch_id"]},
+                                    {"$set": {"last_price": best, "checked_at": datetime.now(timezone.utc).isoformat()}})
+        if reason:
+            await db.alerts.insert_one({
+                "alert_id": f"alr_{uuid.uuid4().hex[:8]}", "user_id": w["user_id"], "type": "price",
+                "title": f"Price alert · {w['crop']}", "body": reason,
+                "created_at": datetime.now(timezone.utc).isoformat(), "read": False,
+            })
+
+
+async def watch_loop():
+    while True:
+        await asyncio.sleep(1800)
+        try:
+            await check_watches()
+        except Exception as e:
+            logger.warning(f"watch loop failed: {e}")
+
+
+@app.on_event("startup")
+async def start_watch_loop():
+    asyncio.create_task(watch_loop())
+
+
+# ---------- Market insights (price spread / hoarding signal) ----------
+@api_router.get("/market/insights")
+async def market_insights(commodity: str, state: Optional[str] = None):
+    rows, is_demo = await fetch_prices(commodity, state, 60)
+    rows.sort(key=lambda r: r["modal_price"], reverse=True)
+    prices = [r["modal_price"] for r in rows]
+    avg = sum(prices) / len(prices)
+    best, worst = rows[0], rows[-1]
+    spread_pct = ((best["modal_price"] - worst["modal_price"]) / worst["modal_price"] * 100) if worst["modal_price"] else 0
+    intra = [((r["max_price"] - r["min_price"]) / r["min_price"] * 100) for r in rows if r["min_price"]]
+    intra_avg = sum(intra) / len(intra) if intra else 0
+    if spread_pct > 40:
+        signal, note = "high", "Wide gap between mandis — possible hoarding or artificial scarcity. Compare before selling."
+    elif spread_pct > 20:
+        signal, note = "moderate", "Meaningful arbitrage between mandis — moving stock can pay for the freight."
+    else:
+        signal, note = "low", "Prices are aligned across mandis — sell at the nearest one to save freight."
+    return {
+        "source": "demo-fallback" if is_demo else "data.gov.in (AGMARKNET)",
+        "commodity": commodity, "state": state, "markets_covered": len(rows),
+        "avg_modal_price": round(avg), "best": best, "worst": worst,
+        "spread_pct": round(spread_pct, 1), "intra_market_spread_pct": round(intra_avg, 1),
+        "anomaly_signal": signal, "note": note,
+    }
 
 
 @api_router.get("/demand")

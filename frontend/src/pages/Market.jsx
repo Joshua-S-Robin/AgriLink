@@ -1,19 +1,28 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
+import { useI18n } from "@/i18n";
 import { Shell } from "@/components/Shell";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip, CartesianGrid } from "recharts";
-import { Loader2 } from "lucide-react";
+import { Loader2, AlertTriangle } from "lucide-react";
 
 const STATES = ["Maharashtra", "Madhya Pradesh", "Punjab", "Karnataka", "Gujarat", "Uttar Pradesh", "Telangana", "Rajasthan"];
 
+const SIGNAL_TONE = {
+  high: "bg-destructive text-destructive-foreground",
+  moderate: "bg-secondary text-secondary-foreground",
+  low: "bg-accent text-accent-foreground",
+};
+
 export default function Market() {
+  const { t } = useI18n();
   const [commodities, setCommodities] = useState([]);
   const [crop, setCrop] = useState("Onion");
   const [state, setState] = useState("Maharashtra");
   const [rows, setRows] = useState([]);
   const [source, setSource] = useState("");
+  const [insights, setInsights] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -22,29 +31,33 @@ export default function Market() {
 
   useEffect(() => {
     setLoading(true);
+    setInsights(null);
     api.get("/market/prices", { params: { commodity: crop, state, limit: 50 } })
       .then((r) => { setRows(r.data.records); setSource(r.data.source); })
       .catch(() => { setRows([]); setSource("unavailable"); })
       .finally(() => setLoading(false));
+    api.get("/market/insights", { params: { commodity: crop, state } })
+      .then((r) => setInsights(r.data))
+      .catch(() => setInsights(null));
   }, [crop, state]);
 
   const chart = rows.slice(0, 8).map((r) => ({ name: r.market?.slice(0, 12) || "—", price: r.modal_price }));
 
   return (
     <Shell>
-      <h1 className="text-3xl md:text-4xl font-extrabold tracking-tighter text-primary">Mandi Prices</h1>
-      <p className="mt-2 text-muted-foreground">Source: {source || "…"} · ₹ per quintal</p>
+      <h1 className="text-3xl md:text-4xl font-extrabold tracking-tighter text-primary">{t("mandiPrices")}</h1>
+      <p className="mt-2 text-muted-foreground">{t("source")}: {source || "…"} · {t("perQuintal")}</p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl mt-6">
         <div>
-          <Label>Crop</Label>
+          <Label>{t("crop")}</Label>
           <Select value={crop} onValueChange={setCrop}>
             <SelectTrigger className="mt-1.5" data-testid="market-crop-select"><SelectValue /></SelectTrigger>
             <SelectContent>{commodities.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>State</Label>
+          <Label>{t("state")}</Label>
           <Select value={state} onValueChange={setState}>
             <SelectTrigger className="mt-1.5" data-testid="market-state-select"><SelectValue /></SelectTrigger>
             <SelectContent>{STATES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
@@ -52,14 +65,36 @@ export default function Market() {
         </div>
       </div>
 
+      {insights && (
+        <div className="bg-card border border-border rounded-xl p-5 sm:p-6 mt-8" data-testid="insights-card">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-xl font-bold tracking-tight">{t("insights")}</h2>
+            <span className={`text-xs px-2.5 py-1 rounded-full font-semibold inline-flex items-center gap-1 ${SIGNAL_TONE[insights.anomaly_signal]}`}
+              data-testid="anomaly-signal">
+              <AlertTriangle className="w-3.5 h-3.5" /> {t("signal")}: {insights.anomaly_signal}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 text-sm">
+            <div><p className="text-muted-foreground text-xs">{t("marketsCovered")}</p><p className="font-semibold mt-0.5">{insights.markets_covered}</p></div>
+            <div><p className="text-muted-foreground text-xs">{t("spread")}</p><p className="font-semibold mt-0.5" data-testid="spread-pct">{insights.spread_pct}%</p></div>
+            <div><p className="text-muted-foreground text-xs">{t("intraSpread")}</p><p className="font-semibold mt-0.5">{insights.intra_market_spread_pct}%</p></div>
+            <div><p className="text-muted-foreground text-xs">{t("bestPrice")}</p><p className="font-semibold mt-0.5">₹{insights.best.modal_price.toLocaleString("en-IN")}</p></div>
+          </div>
+          <p className="mt-4 text-sm text-muted-foreground">{insights.note}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {insights.best.market} (₹{insights.best.modal_price}) vs {insights.worst.market} (₹{insights.worst.modal_price})
+          </p>
+        </div>
+      )}
+
       {loading ? (
         <div className="mt-10 flex items-center gap-2 text-muted-foreground" data-testid="market-loading">
-          <Loader2 className="w-4 h-4 animate-spin" /> Fetching live prices…
+          <Loader2 className="w-4 h-4 animate-spin" /> {t("fetching")}
         </div>
       ) : (
         <>
-          <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mt-8" data-testid="market-chart">
-            <h2 className="text-xl font-bold tracking-tight">Top markets for {crop}</h2>
+          <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mt-4" data-testid="market-chart">
+            <h2 className="text-xl font-bold tracking-tight">{t("topMarkets")} {crop}</h2>
             <div className="h-64 mt-4">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chart}>
@@ -81,10 +116,10 @@ export default function Market() {
                     <h3 className="text-lg font-semibold line-clamp-2" title={r.market}>{r.market || "—"}</h3>
                     <p className="text-sm text-muted-foreground">{r.district}, {r.state}</p>
                   </div>
-                  {i === 0 && <span className="text-xs px-2 py-1 rounded-full bg-accent text-accent-foreground">Best</span>}
+                  {i === 0 && <span className="text-xs px-2 py-1 rounded-full bg-accent text-accent-foreground">{t("best")}</span>}
                 </div>
                 <p className="mt-4 text-2xl font-bold text-primary">₹{r.modal_price.toLocaleString("en-IN")}</p>
-                <p className="text-sm text-muted-foreground">Range ₹{r.min_price} – ₹{r.max_price} · {r.variety || r.commodity}</p>
+                <p className="text-sm text-muted-foreground">{t("range")} ₹{r.min_price} – ₹{r.max_price} · {r.variety || r.commodity}</p>
               </div>
             ))}
             {rows.length === 0 && <p className="text-muted-foreground">No price records found.</p>}
