@@ -5,17 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Leaf, TrendingUp, Warehouse, Truck, Sparkles, IndianRupee, MessageSquare, Recycle, Sprout, Star } from "lucide-react";
+import { Leaf, TrendingUp, Warehouse, Truck, Compass, MessageSquare, Recycle, Sprout, Star } from "lucide-react";
 
 const FEATURES = [
   { icon: TrendingUp, t: "Live crop prices", d: "Daily rates per crop and state, identical for every user." },
-  { icon: Sparkles, t: "Sell, Store or Move", d: "AI weighs price trend, perishability and distance to pick the best move." },
+  { icon: Compass, t: "Sell, Store or Move", d: "Price trend, perishability and distance weighed to pick the best move." },
   { icon: MessageSquare, t: "Buyer ↔ farmer chat", d: "Message with photos, straight from a produce listing." },
   { icon: Warehouse, t: "Storage & transport", d: "Book nearby cold storage or a truck, cancel any time." },
   { icon: Recycle, t: "Crop waste market", d: "Sell rejected or excess produce for feed, compost or processing." },
   { icon: Sprout, t: "Seed marketplace", d: "Browse seeds by crop, variety, price and seller." },
   { icon: Star, t: "Ratings & reputation", d: "Buyers rate farmers; reputation is built from real activity." },
-  { icon: IndianRupee, t: "Actual profit", d: "Revenue minus every real input cost, saved season by season." },
   { icon: Truck, t: "Buyer & storage matching", d: "Find another buyer or nearby storage for unsold produce." },
 ];
 
@@ -35,6 +34,12 @@ export default function Landing() {
       toast.error("Could not start guest session");
       setBusy(false);
     }
+  };
+
+  const google = () => {
+    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+    const redirectUrl = window.location.origin + "/dashboard";
+    window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
   };
 
   return (
@@ -63,10 +68,21 @@ export default function Landing() {
           </p>
         </div>
 
-        <div className="bg-card border border-border rounded-xl p-6 rise" style={{ animationDelay: "240ms" }} data-testid="guest-login-card">
-          <h2 className="text-xl font-bold tracking-tight">Continue as guest</h2>
-          <p className="text-sm text-muted-foreground mt-1">No sign-up. Pick how you want to use AgriLink.</p>
-          <div className="mt-5 space-y-4">
+        <div className="bg-card border border-border rounded-xl p-6 rise" style={{ animationDelay: "240ms" }} data-testid="login-card">
+          <h2 className="text-xl font-bold tracking-tight">Sign in</h2>
+          <p className="text-sm text-muted-foreground mt-1">Use your Gmail account, or continue as a guest.</p>
+
+          <Button onClick={google} className="w-full rounded-lg mt-5" data-testid="google-login-btn">
+            Continue with Gmail
+          </Button>
+
+          <div className="flex items-center gap-3 my-5">
+            <span className="h-px flex-1 bg-border" />
+            <span className="text-xs text-muted-foreground uppercase tracking-wider">or guest</span>
+            <span className="h-px flex-1 bg-border" />
+          </div>
+
+          <div className="space-y-4">
             <div>
               <Label htmlFor="guest-name">Your name (optional)</Label>
               <Input id="guest-name" className="mt-1.5" value={name} data-testid="guest-name-input"
@@ -81,7 +97,7 @@ export default function Landing() {
                 </button>
               ))}
             </div>
-            <Button onClick={enter} disabled={busy} className="w-full rounded-lg" data-testid="guest-login-btn">
+            <Button onClick={enter} disabled={busy} variant="outline" className="w-full rounded-lg" data-testid="guest-login-btn">
               {busy ? "Starting…" : "Enter as guest"}
             </Button>
           </div>

@@ -351,46 +351,6 @@ def _haversine(lat1, lon1, lat2, lon2):
     return round(2 * 6371 * asin(sqrt(a)))
 
 
-@api_router.get("/map/points")
-async def map_points(user: User = Depends(get_current_user)):
-    farm = {"lat": user.farm_lat, "lon": user.farm_lon} if user.farm_lat else None
-    if not farm and user.district in DISTRICT_COORDS:
-        lat, lon = DISTRICT_COORDS[user.district]
-        farm = {"lat": lat, "lon": lon, "approx": True}
-
-    def dist(lat, lon):
-        return _haversine(farm["lat"], farm["lon"], lat, lon) if farm else None
-
-    demand = [{**d, "distance_km": dist(d["lat"], d["lon"]) if farm else d["distance_km"]}
-              for d in DEMAND if not user.state or d["state"] == user.state]
-
-    buyers = []
-    async for b in db.users.find({"role": "buyer"}, {"_id": 0}):
-        lat, lon = (b.get("farm_lat"), b.get("farm_lon"))
-        if not lat:
-            coords = DISTRICT_COORDS.get(b.get("district", ""))
-            if not coords:
-                continue
-            lat, lon = coords
-        offers = await db.offers.count_documents({"buyer_id": b["user_id"]})
-        buyers.append({"id": b["user_id"], "name": b["name"], "district": b.get("district"),
-                       "state": b.get("state"), "lat": lat, "lon": lon, "offers": offers,
-                       "distance_km": dist(lat, lon)})
-
-    listings = []
-    async for l in db.listings.find({"status": "open"}, {"_id": 0}):
-        coords = DISTRICT_COORDS.get(l.get("district", ""))
-        if not coords:
-            continue
-        lat, lon = coords
-        listings.append({"id": l["listing_id"], "crop": l["crop"], "farmer_name": l["farmer_name"],
-                         "quantity_quintal": l["quantity_quintal"], "expected_price": l.get("expected_price"),
-                         "district": l.get("district"), "state": l.get("state"),
-                         "lat": lat, "lon": lon, "distance_km": dist(lat, lon)})
-
-    return {"farm": farm, "demand": demand, "buyers": buyers, "listings": listings}
-
-
 @api_router.get("/market/commodities")
 async def commodities():
     return {"commodities": ["Banana", "Banana - Green", "Coconut", "Rice", "Tomato", "Onion",
@@ -700,14 +660,6 @@ async def market_insights(commodity: str, state: Optional[str] = None):
     }
 
 
-@api_router.get("/demand")
-async def demand(crop: Optional[str] = None, state: Optional[str] = None):
-    rows = [d for d in DEMAND
-            if (not crop or d["crop"].lower() == crop.lower())
-            and (not state or d["state"].lower() == state.lower())]
-    return {"count": len(rows), "records": rows}
-
-
 @api_router.get("/alerts")
 async def alerts(user: User = Depends(get_current_user)):
     return await db.alerts.find({"user_id": user.user_id}, {"_id": 0}).sort("created_at", -1).to_list(100)
@@ -732,7 +684,7 @@ async def calculator(p: CalcRequest):
     }
 
 
-# ---------- AI recommendation ----------
+# ---------- Sell / store / move recommendation ----------
 @api_router.post("/recommend")
 async def recommend(payload: RecommendRequest, user: User = Depends(get_current_user)):
     prices, is_demo = await fetch_prices(payload.crop, payload.state, 30)
@@ -1103,63 +1055,6 @@ async def delete_seed(seed_id: str, user: User = Depends(get_current_user)):
     return {"ok": True}
 
 
-# ---------- Buyer produce requests ----------
-class RequestCreate(BaseModel):
-    crop: str
-    quantity_quintal: float
-    budget_per_quintal: float
-    required_date: str
-    location: str
-    description: Optional[str] = ""
-
-
-@api_router.post("/requests")
-async def create_request(payload: RequestCreate, user: User = Depends(get_current_user)):
-    if user.role != "buyer":
-        raise HTTPException(status_code=403, detail="Only buyers can create produce requests")
-    req = {"request_id": f"req_{uuid.uuid4().hex[:10]}", "buyer_id": user.user_id,
-           "buyer_name": user.name, "buyer_district": user.district, "buyer_state": user.state,
-           "status": "open", "created_at": datetime.now(timezone.utc).isoformat(),
-           **payload.model_dump()}
-    await db.requests.insert_one(dict(req))
-    return req
-
-
-@api_router.get("/requests")
-async def list_requests(crop: Optional[str] = None, mine: bool = False,
-                        user: User = Depends(get_current_user)):
-    q = {}
-    if mine:
-        q["buyer_id"] = user.user_id
-    else:
-        q["status"] = {"$in": ["open", "accepted"]}
-    if crop:
-        q["crop"] = crop
-    return await db.requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(200)
-
-
-@api_router.patch("/requests/{request_id}")
-async def act_request(request_id: str, action: str, user: User = Depends(get_current_user)):
-    if action not in ("accept", "reject"):
-        raise HTTPException(status_code=400, detail="action must be accept or reject")
-    req = await db.requests.find_one({"request_id": request_id}, {"_id": 0})
-    if not req:
-        raise HTTPException(status_code=404, detail="Request not found")
-    if user.role != "farmer":
-        raise HTTPException(status_code=403, detail="Only farmers can respond to requests")
-    status = "accepted" if action == "accept" else "rejected"
-    await db.requests.update_one({"request_id": request_id}, {"$set": {
-        "status": status, "responded_by": user.user_id, "responded_by_name": user.name,
-        "responded_at": datetime.now(timezone.utc).isoformat()}})
-    await db.alerts.insert_one({
-        "alert_id": f"alr_{uuid.uuid4().hex[:8]}", "user_id": req["buyer_id"], "type": "request",
-        "title": f"Request {status} · {req['crop']}",
-        "body": f"{user.name} {status} your request for {req['quantity_quintal']} quintal.",
-        "created_at": datetime.now(timezone.utc).isoformat(), "read": False,
-    })
-    return await db.requests.find_one({"request_id": request_id}, {"_id": 0})
-
-
 # ---------- Matching: nearby buyers / storage / find another buyer ----------
 def _user_point(u):
     if u.farm_lat:
@@ -1222,51 +1117,6 @@ async def match_listing(listing_id: str, user: User = Depends(get_current_user))
     storages.sort(key=lambda s: (not s["suitable"], s["distance_km"] if s["distance_km"] is not None else 10 ** 6))
 
     return {"listing": listing, "shelf_life_days": shelf, "buyers": buyers[:12], "storages": storages[:6]}
-
-
-# ---------- Actual profit ----------
-class ProfitCreate(BaseModel):
-    crop: str
-    season: Optional[str] = ""
-    revenue: float = 0
-    seeds: float = 0
-    fertilizer: float = 0
-    pesticide: float = 0
-    labour: float = 0
-    electricity: float = 0
-    irrigation: float = 0
-    transport: float = 0
-    commission: float = 0
-    storage: float = 0
-
-
-COST_FIELDS = ["seeds", "fertilizer", "pesticide", "labour", "electricity",
-               "irrigation", "transport", "commission", "storage"]
-
-
-@api_router.post("/profit")
-async def save_profit(payload: ProfitCreate, user: User = Depends(get_current_user)):
-    data = payload.model_dump()
-    total_costs = sum(data[f] for f in COST_FIELDS)
-    record = {"profit_id": f"prf_{uuid.uuid4().hex[:8]}", "user_id": user.user_id,
-              "total_costs": round(total_costs, 2),
-              "actual_profit": round(data["revenue"] - total_costs, 2),
-              "created_at": datetime.now(timezone.utc).isoformat(), **data}
-    await db.profits.insert_one(dict(record))
-    return record
-
-
-@api_router.get("/profit")
-async def my_profits(user: User = Depends(get_current_user)):
-    return await db.profits.find({"user_id": user.user_id}, {"_id": 0}).sort("created_at", -1).to_list(100)
-
-
-@api_router.delete("/profit/{profit_id}")
-async def delete_profit(profit_id: str, user: User = Depends(get_current_user)):
-    res = await db.profits.delete_one({"profit_id": profit_id, "user_id": user.user_id})
-    if res.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Record not found")
-    return {"ok": True}
 
 
 @api_router.get("/")

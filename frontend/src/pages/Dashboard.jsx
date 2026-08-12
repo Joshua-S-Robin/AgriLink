@@ -5,9 +5,7 @@ import { useI18n } from "@/i18n";
 import { Shell } from "@/components/Shell";
 import { useNavigate } from "react-router-dom";
 import { MatchDialog } from "@/components/MatchDialog";
-import { ProfitCalculator } from "@/components/ProfitCalculator";
 import { ReputationCard, RateFarmerCard } from "@/components/Reputation";
-import { DemandMap } from "@/components/DemandMap";
 import { LocationEditor } from "@/components/LocationEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import {
-  Sparkles, Loader2, Trash2, Bell, IndianRupee, TrendingUp, Warehouse, Truck, Package, BellPlus, Ticket, MapPinned,
+  Compass, Loader2, Trash2, Bell, IndianRupee, TrendingUp, Warehouse, Truck, Package, Ticket,
   Users, MessageSquare,
 } from "lucide-react";
 
@@ -34,13 +32,9 @@ export default function Dashboard() {
   const [listings, setListings] = useState([]);
   const [offers, setOffers] = useState([]);
   const [alerts, setAlerts] = useState([]);
-  const [mapData, setMapData] = useState({ demand: [], buyers: [], listings: [], farm: null });
-  const [pinMode, setPinMode] = useState(false);
   const [matchListing, setMatchListing] = useState(null);
   const navigate = useNavigate();
-  const [watches, setWatches] = useState([]);
   const [bookings, setBookings] = useState([]);
-  const [target, setTarget] = useState(2500);
   const [rec, setRec] = useState(null);
   const [recLoading, setRecLoading] = useState(false);
   const [calc, setCalc] = useState(null);
@@ -52,28 +46,14 @@ export default function Dashboard() {
     const reqs = [
       api.get("/alerts"),
       isBuyer ? api.get("/offers/sent") : api.get("/offers/received"),
-      api.get("/watches"), api.get("/bookings"), api.get("/map/points"),
+      api.get("/bookings"),
     ];
     if (!isBuyer) reqs.push(api.get("/listings/mine"));
     const res = await Promise.allSettled(reqs);
     if (res[0].status === "fulfilled") setAlerts(res[0].value.data);
     if (res[1].status === "fulfilled") setOffers(res[1].value.data);
-    if (res[2].status === "fulfilled") setWatches(res[2].value.data);
-    if (res[3].status === "fulfilled") setBookings(res[3].value.data);
-    if (res[4].status === "fulfilled") setMapData(res[4].value.data);
-    if (!isBuyer && res[5]?.status === "fulfilled") setListings(res[5].value.data);
-  };
-
-  const savePin = async (lat, lon) => {
-    try {
-      const { data } = await api.post("/auth/farm-pin", { lat, lon });
-      setUser(data);
-      setPinMode(false);
-      toast.success("Farm pin saved — distances now measured from your farm");
-      load();
-    } catch {
-      toast.error("Could not save farm pin");
-    }
+    if (res[2].status === "fulfilled") setBookings(res[2].value.data);
+    if (!isBuyer && res[3]?.status === "fulfilled") setListings(res[3].value.data);
   };
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [isBuyer, user?.state]);
@@ -120,21 +100,6 @@ export default function Dashboard() {
       transport_rate_per_km: Number(calcForm.transport_rate_per_km),
     });
     setCalc(data);
-  };
-
-  const addWatch = async () => {
-    try {
-      await api.post("/watches", { crop: form.crop, state: user.state, target_price: Number(target) });
-      toast.success(`Alert set for ${form.crop} above ₹${target}`);
-      load();
-    } catch {
-      toast.error("Could not create alert");
-    }
-  };
-
-  const removeWatch = async (id) => {
-    await api.delete(`/watches/${id}`);
-    load();
   };
 
   const cancelBooking = async (id) => {
@@ -195,7 +160,7 @@ export default function Dashboard() {
               </div>
               <div className="flex flex-wrap gap-3 pt-1">
                 <Button onClick={getRec} data-testid="get-recommendation-btn" className="rounded-lg transition-transform hover:-translate-y-[1px]">
-                  {recLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
+                  {recLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Compass className="w-4 h-4 mr-2" />}
                   {t("askAi")}
                 </Button>
                 <Button variant="outline" onClick={createListing} data-testid="create-listing-btn" className="rounded-lg">{t("listForBuyers")}</Button>
@@ -203,9 +168,9 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="lg:col-span-7 rounded-xl border border-primary/20 bg-gradient-to-br from-[#86B049]/10 to-transparent p-6" data-testid="ai-recommendation-card">
+          <div className="lg:col-span-7 rounded-xl border border-primary/20 bg-gradient-to-br from-[#86B049]/10 to-transparent p-6" data-testid="recommendation-card">
             <h2 className="text-xl font-bold tracking-tight flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-accent" /> {t("aiRecommendation")}
+              <Compass className="w-5 h-5 text-accent" /> {t("aiRecommendation")}
             </h2>
             {!rec && !recLoading && <p className="mt-4 text-muted-foreground">{t("aiEmpty")}</p>}
             {recLoading && <p className="mt-4 text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> {t("analysing")}</p>}
@@ -215,7 +180,7 @@ export default function Dashboard() {
                   <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-semibold ${Meta.tone}`} data-testid="recommendation-decision">
                     <Meta.icon className="w-4 h-4" /> {Meta.label}
                   </span>
-                  <span className="text-sm text-muted-foreground">{t("confidence")} {rec.confidence}% · {rec.ai ? "AI" : "rule-based"}</span>
+                  <span className="text-sm text-muted-foreground">{t("confidence")} {rec.confidence}%</span>
                 </div>
                 <h3 className="mt-4 text-lg font-semibold">{rec.headline}</h3>
                 <ul className="mt-3 space-y-1.5 text-sm text-foreground/90">
@@ -330,33 +295,6 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="bg-card border border-border rounded-xl p-6" data-testid="demand-map-card">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-bold tracking-tight">{t("demandMap")}</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {user?.state} · <span className="text-secondary font-medium">demand</span> ·{" "}
-                  <span className="text-accent font-medium">farmer listings</span> ·{" "}
-                  <span className="text-[#3D5A80] font-medium">buyers</span>
-                </p>
-              </div>
-              <Button variant={pinMode ? "default" : "outline"} size="sm" className="rounded-lg"
-                data-testid="drop-pin-btn" onClick={() => setPinMode(!pinMode)}>
-                <MapPinned className="w-4 h-4 mr-2" />
-                {pinMode ? "Tap the map…" : (user?.farm_lat ? (isBuyer ? "Move my pin" : "Move farm pin") : (isBuyer ? "Drop my pin" : "Drop farm pin"))}
-              </Button>
-            </div>
-            <div className="mt-4">
-              <DemandMap demand={mapData.demand} buyers={mapData.buyers} listings={mapData.listings}
-                farm={mapData.farm} pinMode={pinMode} onPin={savePin} />
-            </div>
-            {user?.farm_lat && (
-              <p className="mt-2 text-xs text-muted-foreground" data-testid="farm-pin-coords">
-                Farm pin: {user.farm_lat.toFixed(4)}, {user.farm_lon.toFixed(4)} — distances are measured from here.
-              </p>
-            )}
-          </div>
-
           <div className="bg-card border border-border rounded-xl p-6" data-testid="bookings-card">
             <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><Ticket className="w-5 h-5 text-accent" /> {t("bookings")} ({bookings.length})</h2>
             <div className="mt-4 space-y-3">
@@ -396,50 +334,9 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {!isBuyer && (
-            <div className="bg-card border border-border rounded-xl p-6" data-testid="watch-card">
-              <h2 className="text-xl font-bold tracking-tight flex items-center gap-2"><BellPlus className="w-5 h-5 text-accent" /> {t("priceWatch")}</h2>
-              <div className="mt-4">
-                <Label>{t("targetPrice")}</Label>
-                <div className="flex gap-2 mt-1.5">
-                  <Input type="number" value={target} data-testid="watch-target-input" onChange={(e) => setTarget(e.target.value)} />
-                  <Button onClick={addWatch} className="rounded-lg shrink-0" data-testid="add-watch-btn">{t("addWatch")}</Button>
-                </div>
-                <p className="text-xs text-muted-foreground mt-2">{form.crop} · {user?.state} · checked against live AGMARKNET prices every 30 min</p>
-              </div>
-              <div className="mt-4 space-y-2">
-                {watches.length === 0 && <p className="text-muted-foreground text-sm">{t("noWatches")}</p>}
-                {watches.map((w) => (
-                  <div key={w.watch_id} className="flex items-center justify-between text-sm border border-border rounded-lg px-3 py-2" data-testid={`watch-${w.watch_id}`}>
-                    <span>{w.crop} · {w.state} · ≥ ₹{w.target_price}
-                      {w.last_price ? <span className="text-muted-foreground"> (now ₹{Math.round(w.last_price)})</span> : null}</span>
-                    <Button variant="ghost" size="icon" onClick={() => removeWatch(w.watch_id)} data-testid={`delete-watch-${w.watch_id}`}>
-                      <Trash2 className="w-4 h-4 text-destructive" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="bg-card border border-border rounded-xl p-6" data-testid="demand-card">
-            <h2 className="text-xl font-bold tracking-tight">{t("nearbyDemand")}</h2>
-            <div className="mt-4 space-y-3">
-              {mapData.demand.map((d) => (
-                <div key={d.id} className="flex items-center justify-between text-sm" data-testid={`demand-${d.id}`}>
-                  <div>
-                    <p className="font-medium">{d.crop} · {d.city}</p>
-                    <p className="text-muted-foreground">{d.demand_quintal.toLocaleString("en-IN")} qtl · {d.distance_km} km</p>
-                  </div>
-                  <span className="font-semibold text-primary">₹{d.offer_price}</span>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
 
-      {!isBuyer && <div className="mt-4"><ProfitCalculator /></div>}
       <MatchDialog listing={matchListing} onClose={() => setMatchListing(null)} />
     </Shell>
   );

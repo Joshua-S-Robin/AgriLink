@@ -5,9 +5,9 @@
 
 @layer base {
     :root {
-        --background: 44 35% 93%;
-        --foreground: 0 0% 4%;
-        --card: 0 0% 100%;
+        --background: 100 90% 88%;
+        --foreground: 130 25% 8%;
+        --card: 90 60% 97%;
         --card-foreground: 0 0% 4%;
         --popover: 0 0% 100%;
         --popover-foreground: 0 0% 4%;
@@ -15,14 +15,14 @@
         --primary-foreground: 0 0% 100%;
         --secondary: 14 68% 63%;
         --secondary-foreground: 0 0% 100%;
-        --muted: 48 25% 88%;
-        --muted-foreground: 137 12% 33%;
+        --muted: 100 45% 84%;
+        --muted-foreground: 137 22% 30%;
         --accent: 82 41% 49%;
         --accent-foreground: 0 0% 100%;
         --destructive: 353 96% 43%;
         --destructive-foreground: 0 0% 100%;
-        --border: 45 21% 82%;
-        --input: 45 21% 82%;
+        --border: 100 30% 76%;
+        --input: 100 30% 76%;
         --ring: 158 44% 15%;
         --chart-1: 158 44% 25%;
         --chart-2: 14 68% 63%;
@@ -54,7 +54,7 @@
 
 @layer utilities {
     .grain {
-        background-image: radial-gradient(hsl(137 12% 33% / 0.07) 1px, transparent 1px);
+        background-image: radial-gradient(hsl(137 25% 25% / 0.08) 1px, transparent 1px);
         background-size: 18px 18px;
     }
     .rise {

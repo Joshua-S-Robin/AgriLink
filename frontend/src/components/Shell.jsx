@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Leaf, LayoutDashboard, LineChart, Store, Truck, LogOut, Menu, MessageSquare,
-  Recycle, Sprout, ClipboardList, BookOpen, IndianRupee, ChevronDown,
+  Recycle, Sprout, BookOpen, IndianRupee, ChevronDown,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -18,7 +18,6 @@ const PRIMARY = [
 ];
 
 const MORE = [
-  { to: "/requests", label: "Produce Requests", icon: ClipboardList, id: "nav-requests" },
   { to: "/waste", label: "Crop Waste Market", icon: Recycle, id: "nav-waste" },
   { to: "/seeds", label: "Seed Marketplace", icon: Sprout, id: "nav-seeds" },
   { to: "/logistics", label: "Transport & Storage", icon: Truck, id: "nav-logistics" },
